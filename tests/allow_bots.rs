@@ -69,7 +69,7 @@ async fn lookup(
 ) -> axum::Json<Value> {
     let key = headers.get(http::header::AUTHORIZATION).and_then(|v| v.to_str().ok());
     api.seen.lock().unwrap().push((query.get("user_agent").cloned(), key.map(str::to_owned)));
-    let mut body = unlimited();
+    let mut body = free_answer();
     body["ip"] = json!(ip);
     body["is_hosting"] = json!(true);
     if let Some(verdict) = api.verdict {
@@ -80,17 +80,17 @@ async fn lookup(
     axum::Json(body)
 }
 
-/// The corpus's Unlimited answer: a served answer carries every member the spec
+/// The corpus's free answer: a served answer carries every member the spec
 /// requires, so a test's own members go over it.
-fn unlimited() -> Value {
+fn free_answer() -> Value {
     let corpus: Value =
         serde_json::from_str(include_str!("../testdata/testdata.json")).expect("the corpus");
     corpus["lookup"]
         .as_array()
         .expect("lookup cases")
         .iter()
-        .find(|case| case["name"] == "unlimited-answer")
-        .expect("the corpus has an unlimited-answer lookup case")["body"]
+        .find(|case| case["name"] == "free-answer")
+        .expect("the corpus has a free-answer lookup case")["body"]
         .clone()
 }
 

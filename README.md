@@ -18,7 +18,7 @@ cargo add internetdata-axum internetdata
 
 Requires Rust 1.85 or newer, and axum 0.8.
 
-Without an API key a lookup is on Unlimited, the free plan: the country, the network and the company behind the address, Tor, relay and anycast, with no daily or monthly cap. Every lookup your app makes comes from your server's one address, though, so a busy site will see bursts refused. A paid plan answers every field, VPN, the proxy flags, hosting, CDN, bots, carrier and satellite space, the service flags, the network's type and the city among them; create a key in the [console](https://app.internetdata.io). A free account tries every field.
+No API key is needed to try it: without one a lookup answers the basics, the country, the network, Tor, relay and anycast. The company and the abuse contact behind the address are not in the basics; they come with a free key's full answers or a paid plan. Every lookup your app makes comes from your server's one address, though, so a busy site will use up that address's daily allowance and see its lookups refused. A free key answers more: every field on its organization's first lookups each UTC day, then the basics. A paid plan answers every field, VPN, the proxy flags, hosting, CDN, bots, carrier and satellite space, the service flags, the network's type, the company, the abuse contact and the city among them; create a key in the [console](https://app.internetdata.io).
 
 ```rust
 use axum::{Router, routing::get};
@@ -75,13 +75,13 @@ use internetdata::middleware::{Bound, Condition};
 // anycast space or a Tor exit: a list is OR
 vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
-// the network's type, on a paid plan or the trial
+// the network's type, on a paid plan or a free key's full answers
 Condition::from([("asn", Condition::from([("type", "hosting")]))]);
 
 // traffic from servers, not people
 vec![Condition::from([("is_hosting", true)]), Condition::from([("is_cdn", true)])];
 
-// crawlers and other bots, on a paid plan or the trial
+// crawlers and other bots, on a paid plan or a free key's full answers
 Condition::from([("is_bot", true)]);
 
 // anonymity
@@ -125,7 +125,7 @@ Options::new()
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-It is off by default, so the cache holds one answer per address rather than one per agent. Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A verdict comes with a paid plan or the trial: without a key, or past the trial, no answer carries one, so nothing is let through and the middleware says so once, as `on_missing_field` says. With it on, a condition can name the verdict too: `Condition::from([("user_agent", Condition::from([("verdict", "spoofed")]))])` refuses a request posing as a crawler.
+It is off by default, so the cache holds one answer per address rather than one per agent. Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A verdict comes with a paid plan or a free key's full answers: without a key, or past them, no answer carries one, so nothing is let through and the middleware says so once, as `on_missing_field` says. With it on, a condition can name the verdict too: `Condition::from([("user_agent", Condition::from([("verdict", "spoofed")]))])` refuses a request posing as a crawler.
 
 Replace the refusal with `on_blocked`:
 
@@ -207,7 +207,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-Unlimited, with a key or without one, leaves out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot` and the carrier, satellite and service flags, the detail behind them, and the paid members inside `location`, `asn`, `company` and `abuse`, such as `location.city`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The exception is `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, which stay `bool` and read `false` there, and `asn.type`, which stays a `String` and reads empty, until the next major of `internetdata`; a `block_condition` on one still reports the gap.
+The basics, which a lookup with no key gets, and a free key past its day's full answers, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot` and the carrier, satellite and service flags, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `location.city`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The exception is `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, which stay `bool` and read `false` there, `asn.type`, which stays a `String` and reads empty, and `company` and `abuse`, which stay objects and read with every member empty, until the next major of `internetdata`; a `block_condition` on one still reports the gap, by the object's name for a term inside `company` or `abuse`.
 
 ```rust
 # fn f(result: &internetdata::Lookup) -> bool {
@@ -215,7 +215,7 @@ result.is_vpn.unwrap_or(false)   // when you only want the flag
 # }
 ```
 
-A `block_condition` naming a member your plan does not serve, `location.city`, `asn.type` or `is_bot` on Unlimited included, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field(OnMissingField::Fail)` to make it an error.
+A `block_condition` naming a member your plan does not serve, `location.city`, `asn.type`, `company` or `is_bot` in the basics included, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field(OnMissingField::Fail)` to make it an error.
 
 ## Other Libraries
 

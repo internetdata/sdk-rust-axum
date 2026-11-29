@@ -53,9 +53,9 @@ impl Api {
     }
 
     /// A served answer carries every member the spec requires, so a test's own
-    /// members go over Unlimited's answer rather than standing alone.
+    /// members go over the free answer rather than standing alone.
     async fn ok(members: Value) -> Self {
-        let mut body = unlimited();
+        let mut body = free_answer();
         for (name, value) in members.as_object().expect("an object") {
             body[name] = value.clone();
         }
@@ -75,14 +75,15 @@ impl Api {
     }
 }
 
-/// The corpus's Unlimited answer, Unlimited's members with nothing flagged.
-fn unlimited() -> Value {
+/// The corpus's free answer: the basics with nothing flagged, and no `company`
+/// or `abuse`.
+fn free_answer() -> Value {
     corpus()["lookup"]
         .as_array()
         .expect("lookup cases")
         .iter()
-        .find(|case| case["name"] == "unlimited-answer")
-        .expect("the corpus has an unlimited-answer lookup case")["body"]
+        .find(|case| case["name"] == "free-answer")
+        .expect("the corpus has a free-answer lookup case")["body"]
         .clone()
 }
 
@@ -130,6 +131,10 @@ fn app(guard: InternetData) -> Router {
                     "country": found.as_ref().and_then(|f| f.result.as_ref())
                         .map(|r| r.location.country.clone()),
                     "is_vpn": found.as_ref().and_then(|f| f.result.as_ref()).and_then(|r| r.is_vpn),
+                    "company": found.as_ref().and_then(|f| f.result.as_ref())
+                        .map(|r| r.company.name.clone()),
+                    "abuse": found.as_ref().and_then(|f| f.result.as_ref())
+                        .map(|r| r.abuse.email.clone()),
                     "is_bogon": found.as_ref().and_then(|f| f.result.as_ref()).map(|r| r.is_bogon),
                     "error": found.as_ref().and_then(|f| f.error.as_ref()).map(|e| e.to_string()),
                 }))
@@ -186,7 +191,7 @@ fn countries() -> Vec<Condition> {
 }
 
 fn located(country: &str) -> Value {
-    let mut location = unlimited()["location"].clone();
+    let mut location = free_answer()["location"].clone();
     location["country"] = json!(country);
     json!({ "location": location })
 }
@@ -412,6 +417,41 @@ async fn the_readme_key_reaches_the_api_for_a_public_peer() {
     }
 }
 
+/// A lookup with no key answers the basics, which carry no `company` and no
+/// `abuse`: the request still carries the answer, those two reading empty, and
+/// a condition on a term inside one never blocks and is reported once by the
+/// object's name, never by the term's path.
+#[tokio::test]
+async fn a_free_answer_without_company_or_abuse_reaches_the_handler() {
+    let api = Api::ok(json!({})).await;
+    assert!(api.asked().is_empty());
+    let warnings = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&warnings);
+    let app = app(guard(
+        api.options()
+            .block_condition(vec![Condition::from([(
+                "company",
+                Condition::from([("type", "hosting")]),
+            )])])
+            .on_warn(Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned()))),
+    ));
+
+    for _ in 0..2 {
+        let (status, body) = call(app.clone(), "/x", Some(PUBLIC_IP), &[]).await;
+
+        assert_eq!(status, StatusCode::OK, "a company the answer lacks never matches");
+        assert_eq!(body["country"], json!("AT"), "the rest of the answer is served");
+        assert_eq!(body["company"], json!(""), "no company reads empty");
+        assert_eq!(body["abuse"], json!(""), "no abuse contact reads empty");
+    }
+
+    assert_eq!(api.asked(), vec![PUBLIC_IP], "the second request is the cache's");
+    let warnings = warnings.lock().unwrap();
+    assert_eq!(warnings.len(), 1, "warned once: {warnings:?}");
+    assert!(warnings[0].contains("names company,"), "{}", warnings[0]);
+    assert!(!warnings[0].contains("company.type"), "{}", warnings[0]);
+}
+
 /// The README's build from a PUBLIC peer, blocking on `is_bot`, which a paid
 /// answer serves: a bot's address is refused before the handler runs and any
 /// other reaches it, the key reaching the API each time.
@@ -479,8 +519,20 @@ async fn corpus_conditions() {
             .cloned()
             .collect();
         assert_eq!(reported.len(), usize::from(!missing.is_empty()), "{why}");
-        for member in missing {
-            assert!(reported[0].contains(member.as_str().expect("a member")), "{why}");
+        // The warning names exactly the expected members: a path that merely
+        // contains one (`company.type` for `company`) is another member.
+        if let Some(warning) = reported.first() {
+            let listed = warning
+                .split("block_condition names ")
+                .nth(1)
+                .and_then(|rest| rest.split(", which your plan").next())
+                .unwrap_or_else(|| panic!("no listing in {warning}: {why}"));
+            let mut named: Vec<&str> = listed.split(", ").collect();
+            let mut expected: Vec<&str> =
+                missing.iter().map(|member| member.as_str().expect("a member")).collect();
+            named.sort_unstable();
+            expected.sort_unstable();
+            assert_eq!(named, expected, "{why}");
         }
     }
 }

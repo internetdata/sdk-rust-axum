@@ -43,13 +43,13 @@ fn blocking() -> Result<(), Box<dyn std::error::Error>> {
     // anycast space or a Tor exit: a list is OR
     vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
-    // the network's type, on a paid plan or the trial
+    // the network's type, on a paid plan or a free key's full answers
     Condition::from([("asn", Condition::from([("type", "hosting")]))]);
 
     // traffic from servers, not people
     vec![Condition::from([("is_hosting", true)]), Condition::from([("is_cdn", true)])];
 
-    // crawlers and other bots, on a paid plan or the trial
+    // crawlers and other bots, on a paid plan or a free key's full answers
     Condition::from([("is_bot", true)]);
 
     // anonymity
