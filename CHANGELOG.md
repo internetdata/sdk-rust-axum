@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.13 - 2026-11-29
+
+### Features
+
+- Require internetdata 3.9.0: a lookup without a key is read without the company and abuse contact ([`e1fe78e`](https://github.com/internetdata/sdk-rust-axum/commit/e1fe78e8b6321d9c1e2420a797e600b6f466f9cf))
+
 ## 2.0.12 - 2026-11-28
 
 ### Features
