@@ -108,6 +108,24 @@ async fn failure(Found(found): Found) -> &'static str {
     "ok"
 }
 
+async fn capped(Found(found): Found) -> String {
+    match found.error.as_deref().and_then(|error| error.capped()).and_then(|capped| capped.lookup())
+    {
+        Some(basics) => {
+            format!("Hello, visitor from {} (basics only)", basics.location.country_name)
+        }
+        None => "Hello".to_owned(),
+    }
+}
+
+fn logging_a_capped_lookup() {
+    // tracing::error!("{message}") in the README; the adapter does not depend on tracing.
+    Options::new().on_error(Arc::new(|message| eprintln!("{message}")));
+}
+
 fn absent_is_not_false(result: &internetdata::Lookup) -> bool {
-    result.is_vpn.unwrap_or(false)
+    result.is_vpn.unwrap_or(false);
+    result.is_bot.is_none();
+    result.company.is_none();
+    result.asn.r#type.is_none()
 }

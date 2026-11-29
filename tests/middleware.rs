@@ -132,9 +132,12 @@ fn app(guard: InternetData) -> Router {
                         .map(|r| r.location.country.clone()),
                     "is_vpn": found.as_ref().and_then(|f| f.result.as_ref()).and_then(|r| r.is_vpn),
                     "company": found.as_ref().and_then(|f| f.result.as_ref())
-                        .map(|r| r.company.name.clone()),
+                        .and_then(|r| r.company.as_ref()).map(|c| c.name.clone()),
                     "abuse": found.as_ref().and_then(|f| f.result.as_ref())
-                        .map(|r| r.abuse.email.clone()),
+                        .and_then(|r| r.abuse.as_ref()).map(|a| a.email.clone()),
+                    "capped": found.as_ref().and_then(|f| f.error.as_ref())
+                        .and_then(|e| e.capped()).and_then(|c| c.lookup())
+                        .map(|l| l.location.country.clone()),
                     "is_bogon": found.as_ref().and_then(|f| f.result.as_ref()).map(|r| r.is_bogon),
                     "error": found.as_ref().and_then(|f| f.error.as_ref()).map(|e| e.to_string()),
                 }))
@@ -418,7 +421,7 @@ async fn the_readme_key_reaches_the_api_for_a_public_peer() {
 }
 
 /// A lookup with no key answers the basics, which carry no `company` and no
-/// `abuse`: the request still carries the answer, those two reading empty, and
+/// `abuse`: the request still carries the answer, those two reading absent, and
 /// a condition on a term inside one never blocks and is reported once by the
 /// object's name, never by the term's path.
 #[tokio::test]
@@ -441,8 +444,8 @@ async fn a_free_answer_without_company_or_abuse_reaches_the_handler() {
 
         assert_eq!(status, StatusCode::OK, "a company the answer lacks never matches");
         assert_eq!(body["country"], json!("AT"), "the rest of the answer is served");
-        assert_eq!(body["company"], json!(""), "no company reads empty");
-        assert_eq!(body["abuse"], json!(""), "no abuse contact reads empty");
+        assert_eq!(body["company"], Value::Null, "no company reads absent");
+        assert_eq!(body["abuse"], Value::Null, "no abuse contact reads absent");
     }
 
     assert_eq!(api.asked(), vec![PUBLIC_IP], "the second request is the cache's");
@@ -450,6 +453,48 @@ async fn a_free_answer_without_company_or_abuse_reaches_the_handler() {
     assert_eq!(warnings.len(), 1, "warned once: {warnings:?}");
     assert!(warnings[0].contains("names company,"), "{}", warnings[0]);
     assert!(!warnings[0].contains("company.type"), "{}", warnings[0]);
+}
+
+/// A capped answer is a failed lookup: the handler runs with nothing attached
+/// but the error, which still holds the basics, or the request is refused under
+/// `fail_closed`; and the error is logged once however many requests fail open.
+#[tokio::test]
+async fn a_capped_lookup_fails_open_and_closed_and_logs_once() {
+    let capped = corpus()["middleware"]["capped"].clone();
+    let body = capped["body"].clone();
+    let names = capped["expect"]["log"]["names"].as_str().expect("what the log names").to_owned();
+    assert_eq!(capped["expect"]["failOpen"], json!("next"));
+    assert_eq!(capped["expect"]["failClosed"], json!("refuse"));
+    let api = Api::serving(body, StatusCode::OK).await;
+
+    for fail_closed in [false, true] {
+        let logged = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&logged);
+        let app = app(guard(
+            api.options()
+                .block_condition(vec![Condition::from([("is_vpn", true)])])
+                .fail_closed(fail_closed)
+                .on_error(Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned()))),
+        ));
+
+        for _ in 0..4 {
+            let (status, body) = call(app.clone(), "/x", Some(PUBLIC_IP), &[]).await;
+
+            if fail_closed {
+                assert_eq!(status, StatusCode::FORBIDDEN, "failClosed refuses");
+            } else {
+                assert_eq!(status, StatusCode::OK, "fail open calls the handler");
+                assert_eq!(body["attached"], json!(true));
+                assert_eq!(body["country"], Value::Null, "no answer is attached");
+                assert!(body["error"].as_str().expect("an error").contains("quota_exceeded"));
+                assert_eq!(body["capped"], json!("AT"), "the error still holds the basics");
+            }
+        }
+
+        let logged = logged.lock().unwrap();
+        assert_eq!(logged.len(), 1, "one log however many requests fail open: {logged:?}");
+        assert!(logged[0].contains(&names), "{}", logged[0]);
+    }
 }
 
 /// The README's build from a PUBLIC peer, blocking on `is_bot`, which a paid
