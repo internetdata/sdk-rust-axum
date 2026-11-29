@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.0 - 2026-11-29
+
+### Breaking changes
+
+- Require internetdata 4.0.0: a capped lookup is a failed one, and an absent member reads None ([`6205371`](https://github.com/internetdata/sdk-rust-axum/commit/62053717a13964bab73505ad44ba680cbf53066c))
+
 ## 2.0.13 - 2026-11-29
 
 ### Features
