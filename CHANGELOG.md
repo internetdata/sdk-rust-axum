@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.1 - 2026-12-03
+
+### Features
+
+- Require internetdata 4.1.0: reverse_ip, reverse_asn, reverse_ns, reverse_mx and a domain's company ([`9d70dc8`](https://github.com/internetdata/sdk-rust-axum/commit/9d70dc870112b381cc41743638489161c2093633))
+
 ## 3.0.0 - 2026-11-29
 
 ### Breaking changes
