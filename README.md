@@ -18,7 +18,7 @@ cargo add internetdata-axum internetdata
 
 Requires Rust 1.85 or newer, and axum 0.8.
 
-No API key is needed to try it: without one a lookup answers the basics, the country, the network, Tor, relay and anycast. The company and the abuse contact behind the address are not in the basics; they come with a free key's full answers or a paid plan. Every lookup your app makes comes from your server's one address, though, so a busy site will use up that address's daily allowance and see its lookups refused. A free key answers more: every field on its organization's first lookups each UTC day, then the basics, which count as a failed lookup ([below](#when-a-lookup-fails)). A paid plan answers every field, VPN, the proxy flags, hosting, CDN, bots, carrier and satellite space, the service flags, the network's type, the company, the abuse contact and the city among them; create a key in the [console](https://app.internetdata.io).
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup raises `quota_exceeded` until the quota resets, which here is a failed lookup ([below](#when-a-lookup-fails)). The Data plan answers every field, the company and its abuse contact, the VPN and proxy flags, the city, WHOIS, the services and a domain's records among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
 
 ```rust
 use axum::{Router, routing::get};
@@ -28,7 +28,7 @@ use internetdata_axum::{Found, InternetData};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let guard = InternetData::new(
-        Options::new().api_key(std::env::var("INTERNETDATA_API_KEY").unwrap_or_default()),
+        Options::new().api_key(std::env::var("INTERNETDATA_API_KEY")?),
     )?;
 
     let app = Router::new().route("/", get(hello)).layer(guard);
@@ -75,13 +75,13 @@ use internetdata::middleware::{Bound, Condition};
 // anycast space or a Tor exit: a list is OR
 vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
-// the network's type, on a paid plan or a free key's full answers
+// the network's type, on the Data plan
 Condition::from([("asn", Condition::from([("type", "hosting")]))]);
 
 // traffic from servers, not people
 vec![Condition::from([("is_hosting", true)]), Condition::from([("is_cdn", true)])];
 
-// crawlers and other bots, on a paid plan or a free key's full answers
+// crawlers and other bots, on the Data plan
 Condition::from([("is_bot", true)]);
 
 // anonymity
@@ -125,15 +125,15 @@ Options::new()
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-It is off by default, so the cache holds one answer per address rather than one per agent. Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A verdict comes with a paid plan or a free key's full answers: without a key, or past them, no answer carries one, so nothing is let through and the middleware says so once, as `on_missing_field` says. With it on, a condition can name the verdict too: `Condition::from([("user_agent", Condition::from([("verdict", "spoofed")]))])` refuses a request posing as a crawler.
+It is off by default, so the cache holds one answer per address rather than one per agent. Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A verdict is the Data plan's: a free key's answers carry none, so nothing is let through and the middleware says so once, as `on_missing_field` says. With it on, a condition can name the verdict too: `Condition::from([("user_agent", Condition::from([("verdict", "spoofed")]))])` refuses a request posing as a crawler.
 
 Replace the refusal with `on_blocked`:
 
 ```rust
 # use axum::response::IntoResponse;
 # use internetdata::middleware::Options;
-# fn f() -> Result<(), internetdata::Error> {
-internetdata_axum::InternetData::new(Options::new())?
+# fn f(key: String) -> Result<(), internetdata::Error> {
+internetdata_axum::InternetData::new(Options::new().api_key(key))?
     .on_blocked(|_parts, _found| {
         (axum::http::StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS, "Not available in your country")
             .into_response()
@@ -172,7 +172,7 @@ If the address resolves to a private one, the middleware says so once through `o
 
 ## When a lookup fails
 
-The request is let through, and the reason is on `Lookup::error`. Our outage should not become yours, so a network failure, a rate limit or a rejected key all fail open.
+The request is let through, and the reason is on `Lookup::error`. Our outage should not become yours, so a network failure, a rate limit, a spent quota or a rejected key all fail open.
 
 ```rust
 # use internetdata_axum::Found;
@@ -186,22 +186,22 @@ async fn handler(Found(found): Found) -> &'static str {
 
 Set `fail_closed(true)` to block instead. Private addresses are answered locally and never fail, so this will not lock you out in development.
 
-A key whose organization has used up its lookups with every field (a free key's for the UTC day, a paid key's quota or overage cap) is answered the basics, and `internetdata` raises that answer as `quota_exceeded`. Here it is a failed lookup like any other: nothing is attached (`found.result` is `None`) and the request goes on, or is refused under `fail_closed(true)`. The error is on `found.error`, and its `capped()` still holds the basics:
+A spent quota is a `429`, which `internetdata` raises as `quota_exceeded`. Here it is a failed lookup like any other: nothing is attached (`found.result` is `None`) and the request goes on, or is refused under `fail_closed(true)`. The error is on `found.error`. An answer with a true `cap_reached` (none does today) is raised as a capped error instead, and its `capped()` holds the answer:
 
 ```rust
 # use internetdata_axum::Found;
 async fn hello(Found(found): Found) -> String {
     match found.error.as_deref().and_then(|error| error.capped()).and_then(|capped| capped.lookup())
     {
-        Some(basics) => {
-            format!("Hello, visitor from {} (basics only)", basics.location.country_name)
+        Some(capped) => {
+            format!("Hello, visitor from {} (capped)", capped.location.country_name)
         }
         None => "Hello".to_owned(),
     }
 }
 ```
 
-A site that fails open would not otherwise hear of it, so the middleware logs it at error level, naming `quota_exceeded`, at most once a minute. It goes to standard error unless you say where:
+A site that fails open would not otherwise hear of a capped answer, so the middleware logs it at error level, naming `quota_exceeded`, at most once a minute. It goes to standard error unless you say where:
 
 ```rust
 # use std::sync::Arc;
@@ -217,8 +217,8 @@ Layer the routes that matter rather than the whole router, or skip what you do n
 
 ```rust
 # use internetdata::middleware::Options;
-# fn f() -> Result<(), internetdata::Error> {
-internetdata_axum::InternetData::new(Options::new())?
+# fn f(key: String) -> Result<(), internetdata::Error> {
+internetdata_axum::InternetData::new(Options::new().api_key(key))?
     .skip(|parts| parts.uri.path().starts_with("/healthz"));
 # Ok(())
 # }
@@ -230,7 +230,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-The basics, which a lookup with no key gets, and a free key past its day's full answers, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot` and the carrier, satellite and service flags, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `location.city`. A field the answer leaves out is `None`, which means "not in this answer" rather than "checked, and no". That is every member, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, `asn.type`, `company` and `abuse` included, with no exception; a `block_condition` on one still reports the gap, by the object's name for a term inside `company` or `abuse`.
+A free key's answers are the basics, which leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot` and the carrier, satellite and service flags, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `location.city`. A field the answer leaves out is `None`, which means "not in this answer" rather than "checked, and no". That is every member, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, `asn.type`, `company` and `abuse` included, with no exception; a `block_condition` on one still reports the gap, by the object's name for a term inside `company` or `abuse`.
 
 ```rust
 # fn f(result: &internetdata::Lookup) -> bool {

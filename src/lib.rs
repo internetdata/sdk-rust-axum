@@ -15,7 +15,7 @@
 //! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
 //! let guard = InternetData::new(
 //!     internetdata::middleware::Options::new()
-//!         .api_key(std::env::var("INTERNETDATA_API_KEY").unwrap_or_default()),
+//!         .api_key(std::env::var("INTERNETDATA_API_KEY")?),
 //! )?;
 //!
 //! let app: Router = Router::new().route("/", get(hello)).layer(guard);
@@ -92,8 +92,8 @@ impl InternetData {
     /// ```
     /// # use axum::response::IntoResponse;
     /// # use internetdata::middleware::Options;
-    /// # fn f() -> Result<(), internetdata::Error> {
-    /// internetdata_axum::InternetData::new(Options::new())?
+    /// # fn f(key: String) -> Result<(), internetdata::Error> {
+    /// internetdata_axum::InternetData::new(Options::new().api_key(key))?
     ///     .on_blocked(|_parts, found| {
     ///         let country = found.result.as_ref().map(|r| r.location.country.clone());
     ///         (axum::http::StatusCode::FORBIDDEN, format!("{country:?}")).into_response()

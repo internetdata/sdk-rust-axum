@@ -15,9 +15,7 @@ use internetdata::middleware::{
 use internetdata_axum::{Found, InternetData, MaybeFound};
 
 async fn getting_started() -> Result<(), Box<dyn std::error::Error>> {
-    let guard = InternetData::new(
-        Options::new().api_key(std::env::var("INTERNETDATA_API_KEY").unwrap_or_default()),
-    )?;
+    let guard = InternetData::new(Options::new().api_key(std::env::var("INTERNETDATA_API_KEY")?))?;
 
     let app = Router::new().route("/", get(hello)).layer(guard);
 
@@ -34,7 +32,7 @@ async fn hello(Found(found): Found) -> String {
     }
 }
 
-fn blocking() -> Result<(), Box<dyn std::error::Error>> {
+fn blocking(key: String) -> Result<(), Box<dyn std::error::Error>> {
     Options::new().block_condition(vec![Condition::from([(
         "location",
         Condition::from([("country", vec!["CU", "IR", "KP"])]),
@@ -43,13 +41,13 @@ fn blocking() -> Result<(), Box<dyn std::error::Error>> {
     // anycast space or a Tor exit: a list is OR
     vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
-    // the network's type, on a paid plan or a free key's full answers
+    // the network's type, on the Data plan
     Condition::from([("asn", Condition::from([("type", "hosting")]))]);
 
     // traffic from servers, not people
     vec![Condition::from([("is_hosting", true)]), Condition::from([("is_cdn", true)])];
 
-    // crawlers and other bots, on a paid plan or a free key's full answers
+    // crawlers and other bots, on the Data plan
     Condition::from([("is_bot", true)]);
 
     // anonymity
@@ -77,14 +75,14 @@ fn blocking() -> Result<(), Box<dyn std::error::Error>> {
         .block_condition(vec![Condition::from([("is_hosting", true)])]);
     Condition::from([("user_agent", Condition::from([("verdict", "spoofed")]))]);
 
-    InternetData::new(Options::new())?.on_blocked(|_parts, _found| {
+    InternetData::new(Options::new().api_key(key))?.on_blocked(|_parts, _found| {
         (axum::http::StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS, "Not available in your country")
             .into_response()
     });
     Ok(())
 }
 
-fn selectors() -> Result<(), internetdata::Error> {
+fn selectors(key: String) -> Result<(), internetdata::Error> {
     Options::new().ip_selector(header("CF-Connecting-IP")); // or True-Client-IP
     Options::new().ip_selector(xff(0));
     Options::new().ip_selector(xff(1));
@@ -95,7 +93,8 @@ fn selectors() -> Result<(), internetdata::Error> {
     Options::new().fail_closed(true);
     Options::new().on_missing_field(OnMissingField::Fail);
 
-    InternetData::new(Options::new())?.skip(|parts| parts.uri.path().starts_with("/healthz"));
+    InternetData::new(Options::new().api_key(key))?
+        .skip(|parts| parts.uri.path().starts_with("/healthz"));
     Ok(())
 }
 
@@ -111,8 +110,8 @@ async fn failure(Found(found): Found) -> &'static str {
 async fn capped(Found(found): Found) -> String {
     match found.error.as_deref().and_then(|error| error.capped()).and_then(|capped| capped.lookup())
     {
-        Some(basics) => {
-            format!("Hello, visitor from {} (basics only)", basics.location.country_name)
+        Some(capped) => {
+            format!("Hello, visitor from {} (capped)", capped.location.country_name)
         }
         None => "Hello".to_owned(),
     }
