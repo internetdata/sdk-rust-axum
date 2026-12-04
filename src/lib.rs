@@ -176,8 +176,14 @@ where
             }
 
             let found = {
+                // Every line of a repeated header, joined as one list (RFC 9110
+                // section 5.3): reading the first alone let a visitor's own
+                // `X-Forwarded-For` line stand in front of the proxy's.
                 let header = |name: &str| {
-                    parts.headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned)
+                    let mut lines =
+                        parts.headers.get_all(name).iter().filter_map(|v| v.to_str().ok());
+                    let first = lines.next()?.to_owned();
+                    Some(lines.fold(first, |joined, line| joined + ", " + line))
                 };
                 let framework_ip = || {
                     parts

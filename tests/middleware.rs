@@ -311,6 +311,26 @@ async fn depth_counts_trusted_hops_from_the_right() {
     assert_eq!(api.asked(), vec!["150.172.238.178"]);
 }
 
+/// A proxy that adds a line of its own rather than appending to the visitor's
+/// leaves two `X-Forwarded-For` lines, one list (RFC 9110 section 5.3): the
+/// visitor's forged first line is not the trusted hop. Through 3.0.1 only the
+/// first line was read.
+#[tokio::test]
+async fn a_repeated_x_forwarded_for_reads_as_one_list() {
+    let api = Api::ok(json!({ "is_vpn": true })).await;
+    let app = app(guard(api.options().ip_selector(xff(1))));
+
+    call(
+        app,
+        "/x",
+        Some("10.0.0.7"),
+        &[("X-Forwarded-For", "6.6.6.6"), ("X-Forwarded-For", PUBLIC_IP)],
+    )
+    .await;
+
+    assert_eq!(api.asked(), vec![PUBLIC_IP]);
+}
+
 // Serving without into_make_service_with_connect_info leaves no peer at all,
 // which is a wiring mistake the middleware has to survive rather than panic on.
 #[tokio::test]
