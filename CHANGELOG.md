@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.2 - 2026-12-04
+
+### Fixes
+
+- Require internetdata 4.1.1: an API key holding characters past ASCII is sent as UTF-8 ([`7b79d06`](https://github.com/internetdata/sdk-rust-axum/commit/7b79d066315781bd11a3fed98beb3ab5cda242ce))
+- Read every X-Forwarded-For line as one list ([`78bc51d`](https://github.com/internetdata/sdk-rust-axum/commit/78bc51ddf0fb4f5255bc01acd470457a5c9e078f))
+
 ## 3.0.1 - 2026-12-03
 
 ### Features
