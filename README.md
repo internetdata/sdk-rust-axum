@@ -84,6 +84,10 @@ vec![Condition::from([("is_hosting", true)]), Condition::from([("is_cdn", true)]
 // crawlers and other bots, on the Data plan
 Condition::from([("is_bot", true)]);
 
+// an ISP proxy, on the Data plan: a proxy server in a datacenter on address space an internet
+// service provider registers or announces, so you can treat it apart from a datacenter proxy
+Condition::from([("is_ispproxy", true)]);
+
 // anonymity
 vec![
     Condition::from([("is_vpn", true)]),
@@ -230,7 +234,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-A free key's answers are the basics, which leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot` and the carrier, satellite and service flags, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `location.city`. A field the answer leaves out is `None`, which means "not in this answer" rather than "checked, and no". That is every member, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, `asn.type`, `company` and `abuse` included, with no exception; a `block_condition` on one still reports the gap, by the object's name for a term inside `company` or `abuse`.
+A free key's answers are the basics, which leave out `is_vpn`, `is_hosting`, `is_cdn`, the five proxy flags (`is_ispproxy` and `ispproxy` among them), `is_bot` and the carrier, satellite and service flags, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `location.city`. A field the answer leaves out is `None`, which means "not in this answer" rather than "checked, and no". That is every member, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, `asn.type`, `company` and `abuse` included, with no exception; a `block_condition` on one still reports the gap, by the object's name for a term inside `company` or `abuse`.
 
 ```rust
 # fn f(result: &internetdata::Lookup) -> bool {

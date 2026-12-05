@@ -50,6 +50,10 @@ fn blocking(key: String) -> Result<(), Box<dyn std::error::Error>> {
     // crawlers and other bots, on the Data plan
     Condition::from([("is_bot", true)]);
 
+    // an ISP proxy, on the Data plan: a proxy server in a datacenter on address space an internet
+    // service provider registers or announces, so you can treat it apart from a datacenter proxy
+    Condition::from([("is_ispproxy", true)]);
+
     // anonymity
     vec![
         Condition::from([("is_vpn", true)]),
