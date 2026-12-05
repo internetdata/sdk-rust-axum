@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.3 - 2026-12-05
+
+### Features
+
+- Require internetdata 4.2.0: is_ispproxy and ispproxy, an ISP proxy ([`617daea`](https://github.com/internetdata/sdk-rust-axum/commit/617daea35bc054a59c9ba70e229de1438814497e))
+
 ## 3.0.2 - 2026-12-04
 
 ### Fixes
