@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.4 - 2026-12-07
+
+### Features
+
+- Require internetdata 4.3.0: a spent quota's 429 is logged once a minute ([`b09e5d2`](https://github.com/internetdata/sdk-rust-axum/commit/b09e5d261db76e488effeee675ab771794062c6c))
+
 ## 3.0.3 - 2026-12-05
 
 ### Features
