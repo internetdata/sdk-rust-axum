@@ -205,7 +205,7 @@ async fn hello(Found(found): Found) -> String {
 }
 ```
 
-A site that fails open would not otherwise hear of a capped answer, so the middleware logs it at error level, naming `quota_exceeded`, at most once a minute. It goes to standard error unless you say where:
+A site that fails open would not otherwise hear that its key is past the quota, so the middleware logs a spent quota's `429` and a capped answer alike at error level, naming `quota_exceeded`, at most once a minute. It goes to standard error unless you say where:
 
 ```rust
 # use std::sync::Arc;

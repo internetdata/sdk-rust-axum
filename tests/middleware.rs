@@ -517,6 +517,68 @@ async fn a_capped_lookup_fails_open_and_closed_and_logs_once() {
     }
 }
 
+/// A key past its quota gets a `429` with no answer, the same failed lookup as a
+/// capped one: the visitor passes with nothing attached, `fail_closed` refuses
+/// it, and the error is logged once however many requests are refused, naming
+/// `quota_exceeded`. A failure that is not a spent quota writes no such line.
+#[tokio::test]
+async fn a_spent_quota_is_a_failed_lookup_logged_once() {
+    let corpus = corpus();
+    let case = &corpus["middleware"]["quotaSpent"];
+    let spent = StatusCode::from_u16(case["status"].as_u64().expect("a status") as u16).unwrap();
+    assert_eq!(spent, StatusCode::TOO_MANY_REQUESTS);
+    let condition = from_json(&case["condition"]).expect("a readable condition");
+    let names = case["expect"]["log"]["names"].as_str().expect("what the log names").to_owned();
+    let said = case["body"]["error"].as_str().expect("the API's message").to_owned();
+
+    for (fail_closed, want) in [(false, StatusCode::OK), (true, StatusCode::FORBIDDEN)] {
+        let api = Api::serving(case["body"].clone(), spent).await;
+        let errors = Arc::new(Mutex::new(Vec::<String>::new()));
+        let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (error_sink, warn_sink) = (Arc::clone(&errors), Arc::clone(&warnings));
+        let app = app(guard(
+            api.options()
+                .block_condition(condition.clone())
+                .fail_closed(fail_closed)
+                .on_error(Arc::new(move |m: &str| error_sink.lock().unwrap().push(m.to_owned())))
+                .on_warn(Arc::new(move |m: &str| warn_sink.lock().unwrap().push(m.to_owned()))),
+        ));
+
+        for round in 0..3 {
+            let (status, body) = call(app.clone(), "/x", Some(PUBLIC_IP), &[]).await;
+
+            assert_eq!(status, want, "fail_closed {fail_closed}, round {round}");
+            if !fail_closed {
+                assert_eq!(body["is_vpn"], Value::Null, "no answer is attached");
+                assert!(
+                    body["error"].as_str().expect("an error").contains("quota_exceeded"),
+                    "{body}"
+                );
+            }
+        }
+        assert_eq!(api.asked().len(), 3, "a spent quota is never retried");
+        let errors = errors.lock().unwrap();
+        assert_eq!(errors.len(), 1, "once a minute, not once a request: {errors:?}");
+        assert!(errors[0].contains(&names), "naming quota_exceeded: {}", errors[0]);
+        assert!(errors[0].contains(&said), "saying what the API said: {}", errors[0]);
+        assert!(warnings.lock().unwrap().is_empty(), "no condition was evaluated");
+    }
+
+    // An outage is a failed lookup too, and not this line.
+    let api = Api::serving(json!({ "error": "down" }), StatusCode::INTERNAL_SERVER_ERROR).await;
+    let errors = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = Arc::clone(&errors);
+    let app = app(guard(
+        api.options()
+            .block_condition(condition)
+            .on_error(Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned()))),
+    ));
+    let (status, body) = call(app, "/x", Some(PUBLIC_IP), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["error"].is_string(), "the outage is on Lookup::error: {body}");
+    assert!(errors.lock().unwrap().is_empty(), "an outage writes no quota line");
+}
+
 /// The README's build from a PUBLIC peer, blocking on `is_bot`, which a paid
 /// answer serves: a bot's address is refused before the handler runs and any
 /// other reaches it, the key reaching the API each time.
