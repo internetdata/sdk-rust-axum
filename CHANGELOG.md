@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.5 - 2026-12-08
+
+### Fixes
+
+- Require internetdata 4.3.1: allow_bots sends the User-Agent of 36 more named crawlers ([`069ea9e`](https://github.com/internetdata/sdk-rust-axum/commit/069ea9ecdd2785e40dc6020a54c02f2fbd01ffea))
+
 ## 3.0.4 - 2026-12-07
 
 ### Features
