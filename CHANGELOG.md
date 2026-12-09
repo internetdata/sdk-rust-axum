@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.6 - 2026-12-09
+
+### Fixes
+
+- Require internetdata 4.3.2: serde_json 1.0.157, past three of its advisories ([`8637e2c`](https://github.com/internetdata/sdk-rust-axum/commit/8637e2c9218b8e5a9bc464c936fa7d14aaad0533))
+
 ## 3.0.5 - 2026-12-08
 
 ### Fixes
