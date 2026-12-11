@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.7 - 2026-12-11
+
+### Features
+
+- Require internetdata 4.4.0: a domain answer's ip_ranges.domains and a range's domain, and 9 more named crawlers ([`55c406f`](https://github.com/internetdata/sdk-rust-axum/commit/55c406f7840ba594fe2a60d35440097fd1cbedd6))
+
 ## 3.0.6 - 2026-12-09
 
 ### Fixes
