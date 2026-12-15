@@ -18,7 +18,7 @@ cargo add internetdata-axum internetdata
 
 Requires Rust 1.85 or newer, and axum 0.8.
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup raises `quota_exceeded` until the quota resets, which here is a failed lookup ([below](#when-a-lookup-fails)). The Data plan answers every field, the company and its abuse contact, the VPN and proxy flags, the city, WHOIS, the services and a domain's records among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup raises `quota_exceeded` until the quota resets, which here is a failed lookup ([below](#when-a-lookup-fails)). A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, the city, WHOIS, the services and a domain's records among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
 
 ```rust
 use axum::{Router, routing::get};
@@ -75,16 +75,16 @@ use internetdata::middleware::{Bound, Condition};
 // anycast space or a Tor exit: a list is OR
 vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
-// the network's type, on the Data plan
+// the network's type, on a paid plan
 Condition::from([("asn", Condition::from([("type", "hosting")]))]);
 
 // traffic from servers, not people
 vec![Condition::from([("is_hosting", true)]), Condition::from([("is_cdn", true)])];
 
-// crawlers and other bots, on the Data plan
+// crawlers and other bots, on a paid plan
 Condition::from([("is_bot", true)]);
 
-// an ISP proxy, on the Data plan: a proxy server in a datacenter on address space an internet
+// an ISP proxy, on a paid plan that includes it: a proxy server in a datacenter on address space an internet
 // service provider registers or announces, so you can treat it apart from a datacenter proxy
 Condition::from([("is_ispproxy", true)]);
 
@@ -129,7 +129,7 @@ Options::new()
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-It is off by default, so the cache holds one answer per address rather than one per agent. Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A verdict is the Data plan's: a free key's answers carry none, so nothing is let through and the middleware says so once, as `on_missing_field` says. With it on, a condition can name the verdict too: `Condition::from([("user_agent", Condition::from([("verdict", "spoofed")]))])` refuses a request posing as a crawler.
+It is off by default, so the cache holds one answer per address rather than one per agent. Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. The verdict needs a paid plan that includes it: a key on any other plan is never answered one, so nothing is let through and the middleware says so once, as `on_missing_field` says. With it on, a condition can name the verdict too: `Condition::from([("user_agent", Condition::from([("verdict", "spoofed")]))])` refuses a request posing as a crawler.
 
 Replace the refusal with `on_blocked`:
 
