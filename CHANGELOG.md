@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.8 - 2026-12-16
+
+### Features
+
+- Require internetdata 4.5.0: is_place and place, and a capped answer's new message ([`583f0fd`](https://github.com/internetdata/sdk-rust-axum/commit/583f0fd88a71ca024b68282a2b5db94ae8e39a35))
+
 ## 3.0.7 - 2026-12-11
 
 ### Features
