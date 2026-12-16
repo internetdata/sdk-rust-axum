@@ -600,6 +600,42 @@ async fn an_is_bot_condition_blocks_a_bots_public_address() {
     }
 }
 
+/// The same build from a PUBLIC peer, blocking on `is_place` and on the place's
+/// category, which a paid answer serves: an address in a place is refused before
+/// the handler runs, a hotel passes an airport rule, and any address with no
+/// place reaches it, the key reaching the API each time.
+#[tokio::test]
+async fn an_is_place_condition_blocks_a_places_public_address() {
+    const AIRPORT_IP: &str = "37.218.227.5";
+    let airport = json!({ "is_place": true, "place": { "category": "airport", "name": "Zayed International Airport" } });
+    let hotel = json!({ "is_place": true, "place": { "category": "hotel" } });
+    let nowhere = json!({ "is_place": false, "place": {} });
+    let by_flag = vec![Condition::from([("is_place", true)])];
+    let by_category =
+        vec![Condition::from([("place", Condition::from([("category", "airport")]))])];
+
+    for (members, condition, want) in [
+        (airport.clone(), by_flag.clone(), StatusCode::FORBIDDEN),
+        (hotel.clone(), by_flag.clone(), StatusCode::FORBIDDEN),
+        (nowhere.clone(), by_flag, StatusCode::OK),
+        (airport, by_category.clone(), StatusCode::FORBIDDEN),
+        (hotel, by_category.clone(), StatusCode::OK),
+        (nowhere, by_category, StatusCode::OK),
+    ] {
+        let api = Api::ok(members.clone()).await;
+        let options = Options::new()
+            .api_key(readme_key(Some("key")).unwrap_or_default())
+            .block_condition(condition.clone());
+        let app = app(guard(options.base_url(&api.base_url)));
+
+        let (status, _) = call(app, "/x", Some(AIRPORT_IP), &[]).await;
+
+        assert_eq!(status, want, "{members} against {condition:?}");
+        assert_eq!(api.asked(), vec![AIRPORT_IP], "the public peer must be looked up");
+        assert_eq!(api.authorizations(), vec![Some("Bearer key".to_owned())]);
+    }
+}
+
 #[tokio::test]
 async fn corpus_conditions() {
     let corpus = corpus();
