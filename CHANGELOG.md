@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.10 - 2026-12-21
+
+### Fixes
+
+- Require internetdata 4.6.1: a NaN bound is refused when the middleware is built ([`ea79f4f`](https://github.com/internetdata/sdk-rust-axum/commit/ea79f4f2fa5333b87a6d37343596439e4a83c59c))
+
 ## 3.0.9 - 2026-12-19
 
 ### Fixes
