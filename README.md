@@ -1,10 +1,10 @@
-# [<img src="https://s3.internetdata.io/internetdata-public/brand/mark.svg" alt="InternetData" height="28"/>](https://internetdata.io/) InternetData axum Middleware
+# [<img src="https://s3.internetdata.io/internetdata-public/brand/mark.svg" alt="InternetData" height="28"/>](https://internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust-axum) InternetData axum Middleware
 
 [![crates.io](https://img.shields.io/crates/v/internetdata-axum.svg)](https://crates.io/crates/internetdata-axum)
 [![docs.rs](https://img.shields.io/docsrs/internetdata-axum)](https://docs.rs/internetdata-axum)
 [![license](https://img.shields.io/github/license/internetdata/sdk-rust-axum.svg)](LICENSE)
 
-The official [axum](https://github.com/tokio-rs/axum) middleware for the [InternetData](https://internetdata.io) API.
+The official [axum](https://github.com/tokio-rs/axum) middleware for the [InternetData](https://internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust-axum) API.
 
 It looks up the visitor behind each request, where they are, which network they come from and whether it's a VPN, a proxy, Tor or a hosting server, and puts the answer on the request. Blocking is opt-in.
 
@@ -18,7 +18,7 @@ cargo add internetdata-axum internetdata
 
 Requires Rust 1.85 or newer, and axum 0.8.
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup raises `quota_exceeded` until the quota resets, which here is a failed lookup ([below](#when-a-lookup-fails)). A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, the city, WHOIS, the services and a domain's records among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust-axum) and pass it in. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup raises `quota_exceeded` until the quota resets, which here is a failed lookup ([below](#when-a-lookup-fails)). A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, the city, WHOIS, the services and a domain's records among them, at the volume you need ([pricing](https://internetdata.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust-axum)).
 
 ```rust
 use axum::{Router, routing::get};
@@ -232,7 +232,7 @@ internetdata_axum::InternetData::new(Options::new().api_key(key))?
 
 If you already hold an `internetdata::Client`, pass it as `client` and the middleware will share it rather than building a second cache.
 
-Beyond a few million distinct visitors a day, stop calling the API per request: look addresses up locally in [our databases](https://internetdata.io/databases) instead.
+Beyond a few million distinct visitors a day, stop calling the API per request: look addresses up locally in [our databases](https://internetdata.io/databases?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust-axum) instead.
 
 ## Absent is not false
 
@@ -256,7 +256,7 @@ There are official InternetData client libraries available for many languages in
 
 Geolocation, anonymity, ownership, network, service and domain data for any IP address, AS or domain, by API or as databases you download.
 
-[<picture><source media="(prefers-color-scheme: dark)" srcset="https://s3.internetdata.io/internetdata-public/brand/logo-dark.svg"><img src="https://s3.internetdata.io/internetdata-public/brand/logo.svg" alt="InternetData" height="40"/></picture>](https://internetdata.io/)
+[<picture><source media="(prefers-color-scheme: dark)" srcset="https://s3.internetdata.io/internetdata-public/brand/logo-dark.svg"><img src="https://s3.internetdata.io/internetdata-public/brand/logo.svg" alt="InternetData" height="40"/></picture>](https://internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust-axum)
 
 ## License
 
