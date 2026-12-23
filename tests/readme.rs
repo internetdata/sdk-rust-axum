@@ -38,7 +38,7 @@ fn blocking(key: String) -> Result<(), Box<dyn std::error::Error>> {
         Condition::from([("country", vec!["CU", "IR", "KP"])]),
     )])]);
 
-    // anycast space or a Tor exit: a list is OR
+    // anycast space or a Tor node: a list is OR
     vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
     // the network's type, on the Data plan

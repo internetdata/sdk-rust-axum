@@ -72,7 +72,7 @@ A condition is written in the shape of a result, keyed by the same names the API
 ```rust
 use internetdata::middleware::{Bound, Condition};
 
-// anycast space or a Tor exit: a list is OR
+// anycast space or a Tor node: a list is OR
 vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
 // the network's type, on a paid plan
