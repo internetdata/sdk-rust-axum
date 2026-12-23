@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.11 - 2026-12-23
+
+### Fixes
+
+- Require internetdata 4.6.2: the middleware warns once of a non-public client address, whatever the address ([`1a9ad58`](https://github.com/internetdata/sdk-rust-axum/commit/1a9ad58ae62aabbeec131916e724e3edc0b32d69))
+- README: say a Tor node, as is_tor does ([`98a0f35`](https://github.com/internetdata/sdk-rust-axum/commit/98a0f3570a72e57040571da6e692797f866cd4b9))
+
 ## 3.0.10 - 2026-12-21
 
 ### Fixes
