@@ -354,6 +354,56 @@ async fn no_connect_info_warns_and_lets_the_visitor_through() {
     assert!(api.asked().is_empty());
 }
 
+/// The corpus's bogonWarning: private addresses through a header selector warn
+/// once, however many, and a zoned address's warning names it without its zone,
+/// which is any text a visitor wrote.
+#[tokio::test]
+async fn corpus_non_public_client_addresses_warn_once_through_a_request() {
+    let case = corpus()["middleware"]["bogonWarning"].clone();
+    let api = Api::ok(json!({ "is_vpn": false })).await;
+    let edge = |warnings: &Arc<Mutex<Vec<String>>>| {
+        let sink = Arc::clone(warnings);
+        app(guard(
+            api.options()
+                .block_condition(vec![Condition::from([("is_hosting", true)])])
+                .ip_selector(header("X-Client-IP"))
+                .on_warn(Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned()))),
+        ))
+    };
+    let warnings = Arc::new(Mutex::new(Vec::new()));
+    let guarded = edge(&warnings);
+    let ips = case["ips"].as_array().expect("ips");
+    let expected = case["warnings"].as_u64().expect("warnings") as usize;
+
+    for ip in ips {
+        let ip = ip.as_str().expect("an ip");
+        let (status, body) = call(guarded.clone(), "/x", None, &[("X-Client-IP", ip)]).await;
+        assert_eq!(status, StatusCode::OK, "{ip}");
+        assert_eq!(body["is_bogon"], json!(true), "{ip}");
+    }
+    assert!(api.asked().is_empty(), "no lookup is sent");
+    assert_eq!(warnings.lock().unwrap().len(), expected, "{:?}", warnings.lock().unwrap());
+
+    // A warning of another kind still comes out.
+    call(guarded, "/x", None, &[("X-Client-IP", PUBLIC_IP)]).await;
+    {
+        let warnings = warnings.lock().unwrap();
+        assert_eq!(warnings.len(), expected + 1, "{warnings:?}");
+        assert!(warnings[expected].contains("is_hosting"), "{warnings:?}");
+    }
+
+    // HTTP refuses a control character in a header, so the zone goes without its escape.
+    let zoned: String =
+        case["zoned"]["ip"].as_str().expect("an ip").chars().filter(|c| !c.is_control()).collect();
+    let named = case["zoned"]["names"].as_str().expect("names");
+    let warnings = Arc::new(Mutex::new(Vec::new()));
+    call(edge(&warnings), "/x", None, &[("X-Client-IP", &zoned)]).await;
+    let warnings = warnings.lock().unwrap();
+    let want = format!("as {named}, which is not a public address");
+    assert!(warnings.first().is_some_and(|warning| warning.contains(&want)), "{warnings:?}");
+    assert!(!warnings[0].contains("forged"), "{}", warnings[0]);
+}
+
 #[tokio::test]
 async fn found_rejects_where_the_layer_is_not_mounted() {
     let unguarded: Router =
