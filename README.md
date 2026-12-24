@@ -167,6 +167,8 @@ Options::new().ip_selector(header("CF-Connecting-IP")); // or True-Client-IP
 
 That header is read from every connection, whatever your proxy settings, so name it only when your edge is the one way in: let only its published address ranges reach the app, or have your own proxy drop the header from every other connection. Otherwise a visitor who reaches the app directly picks the address that gets looked up.
 
+In a test, axum's `MockConnectInfo` stands in for `ConnectInfo`, as it does for axum's own extractor.
+
 `xff(0)` reads the left-most `X-Forwarded-For` entry. Be aware that the left-most entry is whatever the caller sent, because proxies append to that header, so it's only trustworthy when an edge you control overwrites it. If you know how many proxies sit in front, count from the right instead: `xff(1)` is the address your nearest proxy saw.
 
 Anything else, pass your own closure. It receives a `RequestView` and returns an address:
@@ -196,6 +198,8 @@ async fn handler(Found(found): Found) -> &'static str {
 ```
 
 Set `fail_closed(true)` to block instead. Private addresses are answered locally and never fail, so this will not lock you out in development.
+
+The middleware also says so in your log, each at most once a minute. A key the API refuses (`unauthorized`, `forbidden`) is an error, since no request is being checked until you set one that works, and goes to `on_error`. A network failure, a server error or a rate limit is a warning, and goes to `on_warn`. A `bad_request` is not logged, since a visitor can cause one. Built with no key, or a blank one, and no client of yours, the middleware warns once that it looks addresses up on the small quota your server's own address has. Both default to standard error.
 
 A spent quota is a `429`, which `internetdata` raises as `quota_exceeded`. Here it is a failed lookup like any other: nothing is attached (`found.result` is `None`) and the request goes on, or is refused under `fail_closed(true)`. The error is on `found.error`. An answer with a true `cap_reached` (none does today) is raised as a capped error instead, and its `capped()` holds the answer:
 
@@ -251,7 +255,7 @@ result.company.is_none();         // in the basics: no company
 # }
 ```
 
-A `block_condition` naming a member your plan does not serve, `location.city`, `asn.type`, `company` or `is_bot` in the basics included, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field(OnMissingField::Fail)` to make it an error.
+A `block_condition` naming a member your plan does not serve, `location.city`, `asn.type`, `company` or `is_bot` in the basics included, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field(OnMissingField::Fail)` to make it an error: each request is then answered `500` with `{"error":"internal error"}`, and the reason, which names the members, goes to `on_error` at most once a minute.
 
 ## Other Libraries
 
