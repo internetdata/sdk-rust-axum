@@ -19,7 +19,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use http::{HeaderValue, Request, StatusCode};
-use internetdata::middleware::{Condition, Options, from_json, header, xff};
+use internetdata::middleware::{Condition, OnMissingField, Options, from_json, header, xff};
 use internetdata_axum::{Found, InternetData, MaybeFound};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -787,4 +787,56 @@ async fn a_forwarded_line_holding_bytes_past_ascii_is_still_read() {
 
     assert_eq!(answer.status(), StatusCode::FORBIDDEN);
     assert_eq!(api.asked(), vec![PUBLIC_IP]);
+}
+
+/// A `500` names nothing to the visitor: the fields a site blocks on and what its
+/// plan lacks are for the developer's log, once a minute.
+#[tokio::test]
+async fn a_failed_plan_check_tells_the_log_and_not_the_visitor() {
+    let api = Api::ok(json!({})).await;
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&said);
+    let options = api
+        .options()
+        .block_condition(vec![Condition::from([("is_vpn", true)])])
+        .on_missing_field(OnMissingField::Fail)
+        .on_error(Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned())));
+    let app = app(guard(options));
+
+    for _ in 0..3 {
+        let (status, body) = call(app.clone(), "/anything", Some(PUBLIC_IP), &[]).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body, json!({ "error": "internal error" }));
+    }
+
+    let said = said.lock().unwrap();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("block_condition names is_vpn"), "{}", said[0]);
+}
+
+/// Run again as a child process, since what `Found` prints goes to the process's
+/// own standard error.
+#[tokio::test]
+async fn found_outside_the_layer_tells_the_log_and_not_the_visitor() {
+    const CHILD: &str = "INTERNETDATA_AXUM_FOUND_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let app = Router::new().route("/", get(|Found(_): Found| async { "handled" }));
+        for _ in 0..3 {
+            let (status, body) = call(app.clone(), "/", Some(PUBLIC_IP), &[]).await;
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(body, json!({ "error": "internal error" }));
+        }
+        return;
+    }
+
+    let name = "found_outside_the_layer_tells_the_log_and_not_the_visitor";
+    let child = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .expect("the child run");
+
+    let logged = String::from_utf8_lossy(&child.stderr);
+    assert!(child.status.success(), "{logged}{}", String::from_utf8_lossy(&child.stdout));
+    assert_eq!(logged.matches("extract MaybeFound instead").count(), 1, "{logged}");
 }

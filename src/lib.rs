@@ -52,15 +52,16 @@
 //! ```
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Once};
 use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
 use axum::extract::ConnectInfo;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::response::{IntoResponse, Response};
 use futures_util::future::BoxFuture;
 use http::{Request, StatusCode};
-use internetdata::middleware::{Core, Lookup, Options, RequestView};
+use internetdata::middleware::{ConditionError, Core, Lookup, Options, RequestView, Warn};
 
 pub use internetdata::middleware;
 
@@ -71,12 +72,46 @@ pub use internetdata::middleware;
 type Blocked = Arc<dyn Fn(&http::request::Parts, &Lookup) -> Response + Send + Sync>;
 type Skip = Arc<dyn Fn(&http::request::Parts) -> bool + Send + Sync>;
 
+/// How long the reason for a `500` stays unsaid after it is said.
+const LOG_GAP: Duration = Duration::from_secs(60);
+
+/// Where the reason for a `500` goes: it names what the site blocks on, so it is
+/// for the developer's log and never for the visitor. Every request raises it,
+/// so it is said at most once a minute.
+#[derive(Clone)]
+struct Failures {
+    on_error: Option<Warn>,
+    said: Arc<Mutex<Option<Instant>>>,
+}
+
+impl Failures {
+    fn say(&self, error: &ConditionError) {
+        let due = self.said.lock().is_ok_and(|mut said| {
+            let due = said.is_none_or(|at| at.elapsed() >= LOG_GAP);
+            if due {
+                *said = Some(Instant::now());
+            }
+            due
+        });
+        if !due {
+            return;
+        }
+        let message = error.to_string();
+        let message = message.strip_prefix("internetdata: ").unwrap_or(&message);
+        match &self.on_error {
+            Some(log) => log(message),
+            None => eprintln!("[internetdata] error: {message}"),
+        }
+    }
+}
+
 /// The middleware, as a [`tower_layer::Layer`].
 ///
 /// `.layer(guard)` on a [`axum::Router`], or anywhere a tower layer goes.
 #[derive(Clone)]
 pub struct InternetData {
     core: Core,
+    failures: Failures,
     on_blocked: Blocked,
     skip: Option<Skip>,
 }
@@ -84,8 +119,15 @@ pub struct InternetData {
 impl InternetData {
     /// Builds the middleware, refusing a condition that constrains nothing and
     /// building a client when [`Options::client`] was not set.
+    ///
+    /// With [`OnMissingField::Fail`](middleware::OnMissingField::Fail), a
+    /// condition naming a member your plan does not serve answers `500` with
+    /// `{"error":"internal error"}`, and the reason goes to
+    /// [`Options::on_error`] at most once a minute.
     pub fn new(options: Options) -> Result<Self, internetdata::Error> {
-        Ok(Self { core: Core::new(options)?, on_blocked: Arc::new(refuse), skip: None })
+        let failures = Failures { on_error: options.on_error.clone(), said: Arc::default() };
+        let core = Core::new(options)?;
+        Ok(Self { core, failures, on_blocked: Arc::new(refuse), skip: None })
     }
 
     /// Answers a request the condition matched, replacing the `403`.
@@ -132,6 +174,7 @@ impl<S> tower_layer::Layer<S> for InternetData {
         InternetDataService {
             inner,
             core: self.core.clone(),
+            failures: self.failures.clone(),
             on_blocked: Arc::clone(&self.on_blocked),
             skip: self.skip.clone(),
         }
@@ -143,6 +186,7 @@ impl<S> tower_layer::Layer<S> for InternetData {
 pub struct InternetDataService<S> {
     inner: S,
     core: Core,
+    failures: Failures,
     on_blocked: Blocked,
     skip: Option<Skip>,
 }
@@ -169,6 +213,7 @@ where
         let clone = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, clone);
         let core = self.core.clone();
+        let failures = self.failures.clone();
         let on_blocked = Arc::clone(&self.on_blocked);
         let skip = self.skip.clone();
 
@@ -209,9 +254,8 @@ where
                 // OnMissingField::Fail. A LOOKUP failure never lands here: it
                 // rides on Lookup::error and the visitor is let through.
                 Err(error) => {
-                    return Ok(
-                        (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
-                    );
+                    failures.say(&error);
+                    return Ok(internal_error());
                 }
             };
 
@@ -235,6 +279,16 @@ fn refuse(_parts: &http::request::Parts, _found: &Lookup) -> Response {
         .into_response()
 }
 
+/// The `500` a visitor gets, which says nothing of why.
+fn internal_error() -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        [(http::header::CONTENT_TYPE, "application/json")],
+        r#"{"error":"internal error"}"#,
+    )
+        .into_response()
+}
+
 /// What the middleware found out about this visitor.
 ///
 /// ```
@@ -248,7 +302,8 @@ fn refuse(_parts: &http::request::Parts, _found: &Lookup) -> Response {
 /// Rejects with `500` when the middleware did not run for this route, which is
 /// a wiring mistake rather than something a visitor can cause. Use
 /// [`MaybeFound`] on a route that is deliberately outside the layer, or one
-/// `skip` claims.
+/// `skip` claims. The body is `{"error":"internal error"}`; what is wrong is
+/// printed to standard error, once.
 #[derive(Debug, Clone)]
 pub struct Found(pub Lookup);
 
@@ -263,13 +318,15 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Found {
         parts: &mut http::request::Parts,
         _state: &S,
     ) -> Result<Self, Self::Rejection> {
+        static SAID: Once = Once::new();
         parts.extensions.get::<Lookup>().cloned().map(Self).ok_or_else(|| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internetdata: this route is not behind the InternetData layer, or `skip` \
-                 claimed the request; extract MaybeFound instead",
-            )
-                .into_response()
+            SAID.call_once(|| {
+                eprintln!(
+                    "[internetdata] error: this route is not behind the InternetData layer, or \
+                     `skip` claimed the request; extract MaybeFound instead"
+                );
+            });
+            internal_error()
         })
     }
 }
