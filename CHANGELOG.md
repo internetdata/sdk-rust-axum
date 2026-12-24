@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.13 - 2026-12-24
+
+### Fixes
+
+- Require internetdata 4.7.1: {:?} no longer prints a key or a token ([`a0dddf8`](https://github.com/internetdata/sdk-rust-axum/commit/a0dddf8d6ce6ce3f3f7bbdd1985ba3e3d3e4c11c))
+
 ## 3.0.12 - 2026-12-24
 
 ### Features
