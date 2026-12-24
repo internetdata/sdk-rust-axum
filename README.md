@@ -75,12 +75,6 @@ use internetdata::middleware::{Bound, Condition};
 // anycast space or a Tor node: a list is OR
 vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
-// the network's type, on a paid plan
-Condition::from([("asn", Condition::from([("type", "hosting")]))]);
-
-// traffic from servers, not people
-vec![Condition::from([("is_hosting", true)]), Condition::from([("is_cdn", true)])];
-
 // crawlers and other bots, on a paid plan
 Condition::from([("is_bot", true)]);
 
@@ -89,11 +83,7 @@ Condition::from([("is_bot", true)]);
 Condition::from([("is_ispproxy", true)]);
 
 // anonymity
-vec![
-    Condition::from([("is_vpn", true)]),
-    Condition::from([("is_tor", true)]),
-    Condition::from([("is_resproxy", true)]),
-];
+vec![Condition::from([("is_vpn", true)]), Condition::from([("is_tor", true)])];
 
 // one provider
 Condition::new()
@@ -101,10 +91,25 @@ Condition::new()
     .with("vpn", Condition::from([("provider", "nordvpn")]));
 
 // a numeric threshold
-Condition::from([("resproxy", Condition::from([("hits", Bound::gte(5.0))]))]);
+Condition::from([("dcproxy", Condition::from([("hits", Bound::gte(5.0))]))]);
 ```
 
 Values are matched by equality, strings without regard to case. A `Vec` means any-of. A member the answer holds as a list (`web`'s rows, `pubproxy.protocols`) matches when any one element does, an object term against a single row. `Bound::gte`, `gt`, `lte` and `lt` compare numbers and chain into a range (`Bound::gte(5.0).and_lt(100.0)`); every bound you give must hold. Members set to `false` or `Value::Null` are ignored, so a condition states the signals you act on; one that constrains nothing would match every request, and is refused when the middleware is built rather than silently blocking all your traffic.
+
+A rule on residential proxies or on hosting also refuses people on iCloud Private Relay, Apple's service for iPhone and Mac users, because the addresses it uses are often seen as both. If you act on either, do it in a handler and let `is_relay` through first:
+
+```rust
+# use internetdata_axum::Found;
+async fn sign_up(Found(found): Found) -> &'static str {
+    match &found.result {
+        Some(result) if result.is_relay => "welcome",
+        Some(result) if result.is_resproxy == Some(true) || result.is_hosting == Some(true) => {
+            "please confirm your email"
+        }
+        _ => "welcome",
+    }
+}
+```
 
 A policy that lives in your app's config rather than in its source is read with `from_json`, which takes the same shape:
 
@@ -125,7 +130,7 @@ use internetdata::middleware::{Condition, Options};
 Options::new()
     .api_key(std::env::var("INTERNETDATA_API_KEY")?)
     .allow_bots(true)
-    .block_condition(vec![Condition::from([("is_hosting", true)])]);
+    .block_condition(vec![Condition::from([("is_bot", true)])]);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 

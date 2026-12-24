@@ -41,12 +41,6 @@ fn blocking(key: String) -> Result<(), Box<dyn std::error::Error>> {
     // anycast space or a Tor node: a list is OR
     vec![Condition::from([("is_anycast", true)]), Condition::from([("is_tor", true)])];
 
-    // the network's type, on the Data plan
-    Condition::from([("asn", Condition::from([("type", "hosting")]))]);
-
-    // traffic from servers, not people
-    vec![Condition::from([("is_hosting", true)]), Condition::from([("is_cdn", true)])];
-
     // crawlers and other bots, on the Data plan
     Condition::from([("is_bot", true)]);
 
@@ -55,17 +49,13 @@ fn blocking(key: String) -> Result<(), Box<dyn std::error::Error>> {
     Condition::from([("is_ispproxy", true)]);
 
     // anonymity
-    vec![
-        Condition::from([("is_vpn", true)]),
-        Condition::from([("is_tor", true)]),
-        Condition::from([("is_resproxy", true)]),
-    ];
+    vec![Condition::from([("is_vpn", true)]), Condition::from([("is_tor", true)])];
 
     // one provider
     Condition::new().with("is_vpn", true).with("vpn", Condition::from([("provider", "nordvpn")]));
 
     // a numeric threshold
-    Condition::from([("resproxy", Condition::from([("hits", Bound::gte(5.0))]))]);
+    Condition::from([("dcproxy", Condition::from([("hits", Bound::gte(5.0))]))]);
 
     Bound::gte(5.0).and_lt(100.0);
 
@@ -76,7 +66,7 @@ fn blocking(key: String) -> Result<(), Box<dyn std::error::Error>> {
     Options::new()
         .api_key(std::env::var("INTERNETDATA_API_KEY")?)
         .allow_bots(true)
-        .block_condition(vec![Condition::from([("is_hosting", true)])]);
+        .block_condition(vec![Condition::from([("is_bot", true)])]);
     Condition::from([("user_agent", Condition::from([("verdict", "spoofed")]))]);
 
     InternetData::new(Options::new().api_key(key))?.on_blocked(|_parts, _found| {
@@ -100,6 +90,16 @@ fn selectors(key: String) -> Result<(), internetdata::Error> {
     InternetData::new(Options::new().api_key(key))?
         .skip(|parts| parts.uri.path().starts_with("/healthz"));
     Ok(())
+}
+
+async fn sign_up(Found(found): Found) -> &'static str {
+    match &found.result {
+        Some(result) if result.is_relay => "welcome",
+        Some(result) if result.is_resproxy == Some(true) || result.is_hosting == Some(true) => {
+            "please confirm your email"
+        }
+        _ => "welcome",
+    }
 }
 
 async fn failure(Found(found): Found) -> &'static str {
