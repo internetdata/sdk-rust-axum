@@ -18,7 +18,7 @@ use axum::extract::connect_info::MockConnectInfo;
 use axum::extract::{ConnectInfo, State};
 use axum::response::IntoResponse;
 use axum::routing::get;
-use http::{Request, StatusCode};
+use http::{HeaderValue, Request, StatusCode};
 use internetdata::middleware::{Condition, Options, from_json, header, xff};
 use internetdata_axum::{Found, InternetData, MaybeFound};
 use serde_json::{Value, json};
@@ -764,5 +764,27 @@ async fn a_mocked_peer_is_looked_up_as_axums_own_extractor_reads_it() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ip"], json!(PUBLIC_IP), "{body}");
     assert_eq!(body["error"], Value::Null, "{body}");
+    assert_eq!(api.asked(), vec![PUBLIC_IP]);
+}
+
+/// A proxy appends the address it saw to whatever the visitor sent. A byte past
+/// ASCII in the visitor's part hid the whole line, the proxy's entry with it, so
+/// the proxy's own private address was read and nothing was checked.
+#[tokio::test]
+async fn a_forwarded_line_holding_bytes_past_ascii_is_still_read() {
+    let api = Api::ok(json!({ "is_vpn": true })).await;
+    let vpn = vec![Condition::from([("is_vpn", true)])];
+    let app = app(guard(api.options().ip_selector(xff(1)).block_condition(vpn)));
+    let forwarded = format!("\u{e9}, {PUBLIC_IP}");
+    let mut request = Request::builder()
+        .uri("/anything")
+        .header("x-forwarded-for", HeaderValue::from_bytes(forwarded.as_bytes()).expect("bytes"))
+        .body(Body::empty())
+        .expect("request");
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([10, 0, 0, 1], 443))));
+
+    let answer = app.oneshot(request).await.expect("call");
+
+    assert_eq!(answer.status(), StatusCode::FORBIDDEN);
     assert_eq!(api.asked(), vec![PUBLIC_IP]);
 }

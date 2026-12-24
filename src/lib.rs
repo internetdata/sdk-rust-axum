@@ -183,10 +183,15 @@ where
                 // section 5.3): reading the first alone let a visitor's own
                 // `X-Forwarded-For` line stand in front of the proxy's.
                 let header = |name: &str| {
-                    let mut lines =
-                        parts.headers.get_all(name).iter().filter_map(|v| v.to_str().ok());
-                    let first = lines.next()?.to_owned();
-                    Some(lines.fold(first, |joined, line| joined + ", " + line))
+                    // As bytes: a line holding any byte past ASCII was read as
+                    // not sent, a proxy's `X-Forwarded-For` entry along with it.
+                    let mut lines = parts
+                        .headers
+                        .get_all(name)
+                        .iter()
+                        .map(|v| String::from_utf8_lossy(v.as_bytes()));
+                    let first = lines.next()?.into_owned();
+                    Some(lines.fold(first, |joined, line| joined + ", " + &line))
                 };
                 let framework_ip = || {
                     let served = parts.extensions.get::<ConnectInfo<SocketAddr>>();
