@@ -6,6 +6,7 @@
 // tests/middleware.rs. Repeating them per adapter is how two adapters end up
 // disagreeing about which copy is right.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,7 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, Query, State};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use http::{HeaderValue, Request, StatusCode};
@@ -33,11 +34,17 @@ struct Api {
     base_url: String,
     asked: Arc<Mutex<Vec<String>>>,
     authorizations: Arc<Mutex<Vec<Option<String>>>>,
+    agents: Arc<Mutex<Vec<String>>>,
 }
 
 impl Api {
     /// Answers as given, for a body that is already a whole answer.
     async fn serving(body: Value, status: StatusCode) -> Self {
+        Self::answering(body, status, http::HeaderMap::new()).await
+    }
+
+    async fn answering(body: Value, status: StatusCode, headers: http::HeaderMap) -> Self {
+        let agents = Arc::new(Mutex::new(Vec::new()));
         let asked = Arc::new(Mutex::new(Vec::new()));
         let authorizations = Arc::new(Mutex::new(Vec::new()));
         let app = Router::new().route("/{ip}", get(answer)).with_state(Canned {
@@ -45,12 +52,14 @@ impl Api {
             status,
             asked: Arc::clone(&asked),
             authorizations: Arc::clone(&authorizations),
+            agents: Arc::clone(&agents),
+            headers,
         });
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
         tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
-        Self { base_url: format!("http://{addr}"), asked, authorizations }
+        Self { base_url: format!("http://{addr}"), asked, authorizations, agents }
     }
 
     /// A served answer carries every member the spec requires, so a test's own
@@ -98,13 +107,17 @@ struct Canned {
     status: StatusCode,
     asked: Arc<Mutex<Vec<String>>>,
     authorizations: Arc<Mutex<Vec<Option<String>>>>,
+    agents: Arc<Mutex<Vec<String>>>,
+    headers: http::HeaderMap,
 }
 
 async fn answer(
     State(canned): State<Canned>,
     axum::extract::Path(ip): axum::extract::Path<String>,
+    Query(query): Query<HashMap<String, String>>,
     headers: http::HeaderMap,
 ) -> impl IntoResponse {
+    canned.agents.lock().unwrap().extend(query.get("user_agent").cloned());
     canned.asked.lock().unwrap().push(ip.clone());
     let authorization = headers.get(http::header::AUTHORIZATION);
     canned
@@ -116,7 +129,7 @@ async fn answer(
     if let Some(object) = body.as_object_mut() {
         object.insert("ip".into(), json!(ip));
     }
-    (canned.status, axum::Json(body))
+    (canned.status, canned.headers.clone(), axum::Json(body))
 }
 
 /// An app whose one handler reports back what the middleware attached.
@@ -839,4 +852,118 @@ async fn found_outside_the_layer_tells_the_log_and_not_the_visitor() {
     let logged = String::from_utf8_lossy(&child.stderr);
     assert!(child.status.success(), "{logged}{}", String::from_utf8_lossy(&child.stdout));
     assert_eq!(logged.matches("extract MaybeFound instead").count(), 1, "{logged}");
+}
+
+/// The corpus's failed lookups: what each lets through, and the one line it
+/// writes, at error level or as a warning, however many requests fail.
+#[tokio::test]
+async fn corpus_a_failed_lookup_is_said_once_a_minute() {
+    let failed = corpus()["middleware"]["failedLookups"].clone();
+    for case in failed["cases"].as_array().expect("cases") {
+        for fail_closed in [false, true] {
+            let name = case["name"].as_str().expect("a name");
+            let status = u16::try_from(case["status"].as_u64().expect("a status")).expect("u16");
+            let mut headers = http::HeaderMap::new();
+            for (header, value) in case["headers"].as_object().expect("headers") {
+                let header: http::HeaderName = header.parse().expect("a header name");
+                headers.insert(header, value.as_str().expect("text").parse().expect("a value"));
+            }
+            let status = StatusCode::from_u16(status).expect("a status");
+            let api = Api::answering(case["body"].clone(), status, headers).await;
+
+            let said = Arc::new(Mutex::new(Vec::new()));
+            let level = |level: &'static str| {
+                let said = Arc::clone(&said);
+                Arc::new(move |line: &str| said.lock().unwrap().push((level, line.to_owned())))
+            };
+            let options = api
+                .options()
+                .api_key("key")
+                .block_condition(from_json(&failed["condition"]).expect("a condition"))
+                .fail_closed(fail_closed)
+                .on_error(level("error"))
+                .on_warn(level("warn"));
+            let app = app(guard(options));
+
+            for _ in 0..3 {
+                let (status, body) = call(app.clone(), "/x", Some(PUBLIC_IP), &[]).await;
+                if fail_closed {
+                    assert_eq!(status, StatusCode::FORBIDDEN, "{name}");
+                } else {
+                    assert_eq!(status, StatusCode::OK, "{name}");
+                    assert_eq!(body["attached"], json!(true), "{name}");
+                    assert_eq!(body["country"], Value::Null, "{name}: no answer");
+                    assert!(body["error"].is_string(), "{name}: the lookup failed");
+                }
+            }
+
+            let said = said.lock().unwrap();
+            if case["log"].is_null() {
+                assert!(said.is_empty(), "{name}: {said:?}");
+                continue;
+            }
+            assert_eq!(said.len(), 1, "{name}: {said:?}");
+            assert_eq!(json!(said[0].0), case["log"]["level"], "{name}");
+            let kind = case["log"]["names"].as_str().expect("a kind");
+            assert!(said[0].1.starts_with(&format!("a lookup raised {kind}")), "{}", said[0].1);
+            let outcome = if fail_closed { "refused" } else { "let through" };
+            assert!(said[0].1.contains(outcome), "{}", said[0].1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn corpus_a_middleware_without_a_key_says_so_when_it_is_built() {
+    let no_key = corpus()["middleware"]["noKey"].clone();
+    let names = no_key["names"].as_str().expect("names").to_owned();
+    for key in no_key["keys"].as_array().expect("keys") {
+        let api = Api::ok(json!({})).await;
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&said);
+        let options =
+            api.options().on_warn(Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned())));
+        let options = key.as_str().into_iter().fold(options, |options, key| options.api_key(key));
+        let app = app(guard(options));
+
+        for _ in 0..2 {
+            let (status, _) = call(app.clone(), "/x", Some(PUBLIC_IP), &[]).await;
+            assert_eq!(status, StatusCode::OK, "{key}: it still works");
+        }
+
+        let said = said.lock().unwrap();
+        assert_eq!(json!(said.len()), no_key["warnings"], "{key}: {said:?}");
+        assert!(said[0].contains(&names), "{}", said[0]);
+    }
+}
+
+/// An agent too long for a lookup's URL is cut to the bytes the API reads, so
+/// the request is still checked, and refused.
+#[tokio::test]
+async fn corpus_a_long_agent_is_cut_and_the_request_still_refused() {
+    let long = corpus()["middleware"]["longAgent"].clone();
+    let ip = long["ip"].as_str().expect("an ip");
+    let number = |value: &Value| usize::try_from(value.as_u64().expect("a number")).expect("usize");
+    for case in long["agents"].as_array().expect("agents") {
+        let api = Api::ok(json!({ "is_vpn": true })).await;
+        let condition = from_json(&long["condition"]).expect("a condition");
+        let options = api.options().api_key("key").block_condition(condition).allow_bots(true);
+        let app = app(guard(options.on_warn(Arc::new(|_: &str| {}))));
+        let repeat = case["repeat"].as_str().expect("text").repeat(number(&case["times"]));
+        let agent = case["prefix"].as_str().expect("text").to_owned() + &repeat;
+        let mut request = Request::builder()
+            .uri("/x")
+            .header("user-agent", HeaderValue::from_bytes(agent.as_bytes()).expect("bytes"))
+            .body(Body::empty())
+            .expect("request");
+        let peer: SocketAddr = format!("{ip}:443").parse().expect("peer");
+        request.extensions_mut().insert(ConnectInfo(peer));
+
+        let answer = app.oneshot(request).await.expect("call");
+
+        assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{}", long["why"]);
+        assert_eq!(json!(api.asked().len()), long["expect"]["requests"]);
+        let sent = String::from_utf8(agent.as_bytes()[..number(&case["sentBytes"])].to_vec())
+            .expect("cut between two characters");
+        assert_eq!(*api.agents.lock().unwrap(), [sent]);
+    }
 }
