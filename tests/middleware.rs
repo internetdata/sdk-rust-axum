@@ -14,6 +14,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
 use axum::extract::{ConnectInfo, State};
 use axum::response::IntoResponse;
 use axum::routing::get;
@@ -748,4 +749,20 @@ async fn corpus_conditions() {
             assert_eq!(named, expected, "{why}");
         }
     }
+}
+
+/// axum's own way to test an app that reads the peer: `MockConnectInfo`, which
+/// its `ConnectInfo` extractor falls back to.
+#[tokio::test]
+async fn a_mocked_peer_is_looked_up_as_axums_own_extractor_reads_it() {
+    let api = Api::ok(json!({ "is_vpn": true })).await;
+    let mocked: SocketAddr = format!("{PUBLIC_IP}:54321").parse().expect("peer");
+    let app = app(guard(api.options())).layer(MockConnectInfo(mocked));
+
+    let (status, body) = call(app, "/anything", None, &[]).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ip"], json!(PUBLIC_IP), "{body}");
+    assert_eq!(body["error"], Value::Null, "{body}");
+    assert_eq!(api.asked(), vec![PUBLIC_IP]);
 }

@@ -39,7 +39,9 @@
 //!
 //! By default the middleware reads axum's [`axum::extract::ConnectInfo`], which
 //! is the socket peer - and which is **absent unless you served the app with
-//! [`axum::Router::into_make_service_with_connect_info`]**. Behind nginx, a
+//! [`axum::Router::into_make_service_with_connect_info`]**. In a test, axum's
+//! [`axum::extract::connect_info::MockConnectInfo`] stands in for it, as it
+//! does for axum's own extractor. Behind nginx, a
 //! load balancer or a CDN, that peer is your proxy: every visitor gets its
 //! country and network, and a hosting rule would block every visitor you have.
 //! Name your edge's header instead:
@@ -54,6 +56,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use axum::extract::ConnectInfo;
+use axum::extract::connect_info::MockConnectInfo;
 use axum::response::{IntoResponse, Response};
 use futures_util::future::BoxFuture;
 use http::{Request, StatusCode};
@@ -186,10 +189,12 @@ where
                     Some(lines.fold(first, |joined, line| joined + ", " + line))
                 };
                 let framework_ip = || {
-                    parts
-                        .extensions
-                        .get::<ConnectInfo<SocketAddr>>()
-                        .map(|ConnectInfo(addr)| addr.ip().to_string())
+                    let served = parts.extensions.get::<ConnectInfo<SocketAddr>>();
+                    let mocked = || parts.extensions.get::<MockConnectInfo<SocketAddr>>();
+                    served
+                        .map(|ConnectInfo(addr)| *addr)
+                        .or_else(|| mocked().map(|MockConnectInfo(addr)| *addr))
+                        .map(|addr| addr.ip().to_string())
                 };
                 core.evaluate(&RequestView { header: &header, framework_ip: &framework_ip }).await
             };
