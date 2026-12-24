@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.12 - 2026-12-24
+
+### Features
+
+- Require internetdata 4.7.0: a refused key and a failed lookup are logged, and a long User-Agent no longer gets past a block ([`d152920`](https://github.com/internetdata/sdk-rust-axum/commit/d15292059f883ab981660bb083c18a70dbb4366d))
+
+### Fixes
+
+- A 500 answers the visitor {"error":"internal error"} and tells your log why ([`0017d54`](https://github.com/internetdata/sdk-rust-axum/commit/0017d541d78ae3e665625134a6021c760b5fd118))
+- Read a header holding bytes past ASCII, rather than as if it were not sent ([`f920af6`](https://github.com/internetdata/sdk-rust-axum/commit/f920af6963e8b144fcd6b267e4d39f85cf5b3857))
+- Read the peer from axum's MockConnectInfo when no ConnectInfo is set ([`51f8736`](https://github.com/internetdata/sdk-rust-axum/commit/51f8736c2c00bf36a26be29dea02be1e9aee7b75))
+
 ## 3.0.11 - 2026-12-23
 
 ### Fixes
