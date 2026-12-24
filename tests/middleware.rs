@@ -183,6 +183,12 @@ async fn call(
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
+/// The stub's options with a key, for a test that counts what is said: a
+/// middleware with none says so when it is built.
+fn keyed(api: &Api) -> Options {
+    api.options().api_key("key")
+}
+
 fn guard(options: Options) -> InternetData {
     InternetData::new(options).expect("build")
 }
@@ -352,13 +358,12 @@ async fn no_connect_info_warns_and_lets_the_visitor_through() {
     let api = Api::ok(json!({ "is_vpn": true })).await;
     let warned = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&warned);
-    let app = app(guard(
-        api.options().block_condition(vec![Condition::from([("is_vpn", true)])]).on_warn(Arc::new(
-            move |_| {
+    let app =
+        app(guard(keyed(&api).block_condition(vec![Condition::from([("is_vpn", true)])]).on_warn(
+            Arc::new(move |_| {
                 counter.fetch_add(1, Ordering::SeqCst);
-            },
-        )),
-    ));
+            }),
+        )));
 
     let (status, body) = call(app, "/x", None, &[]).await;
 
@@ -378,7 +383,7 @@ async fn corpus_non_public_client_addresses_warn_once_through_a_request() {
     let edge = |warnings: &Arc<Mutex<Vec<String>>>| {
         let sink = Arc::clone(warnings);
         app(guard(
-            api.options()
+            keyed(&api)
                 .block_condition(vec![Condition::from([("is_hosting", true)])])
                 .ip_selector(header("X-Client-IP"))
                 .on_warn(Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned()))),
@@ -396,7 +401,8 @@ async fn corpus_non_public_client_addresses_warn_once_through_a_request() {
         assert_eq!(body["is_bogon"], json!(true), "{ip}");
     }
     assert!(api.asked().is_empty(), "no lookup is sent");
-    assert_eq!(warnings.lock().unwrap().len(), expected, "{:?}", warnings.lock().unwrap());
+    let said = warnings.lock().unwrap().clone();
+    assert_eq!(said.len(), expected, "{said:?}");
 
     // A warning of another kind still comes out.
     call(guarded, "/x", None, &[("X-Client-IP", PUBLIC_IP)]).await;
@@ -515,7 +521,7 @@ async fn a_free_answer_without_company_or_abuse_reaches_the_handler() {
     let warnings = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&warnings);
     let app = app(guard(
-        api.options()
+        keyed(&api)
             .block_condition(vec![Condition::from([(
                 "company",
                 Condition::from([("type", "hosting")]),
@@ -601,7 +607,7 @@ async fn a_spent_quota_is_a_failed_lookup_logged_once() {
         let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
         let (error_sink, warn_sink) = (Arc::clone(&errors), Arc::clone(&warnings));
         let app = app(guard(
-            api.options()
+            keyed(&api)
                 .block_condition(condition.clone())
                 .fail_closed(fail_closed)
                 .on_error(Arc::new(move |m: &str| error_sink.lock().unwrap().push(m.to_owned())))
