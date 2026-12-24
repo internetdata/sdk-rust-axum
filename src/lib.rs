@@ -5,8 +5,10 @@
 //! they come from, and whether it is a VPN, a proxy, Tor or a hosting server -
 //! and puts the answer on the request. Blocking is opt-in.
 //!
-//! It is a [`tower_layer::Layer`], so it works in any tower stack, not only
-//! axum.
+//! It is a [`tower_layer::Layer`] for a tower service whose response is axum's
+//! [`Response`], as an axum router's and its handlers' are. A service that
+//! answers another type, `http::Response<Full<Bytes>>` say, doesn't compile
+//! under it.
 //!
 //! ```no_run
 //! use axum::{Router, routing::get};
@@ -107,7 +109,8 @@ impl Failures {
 
 /// The middleware, as a [`tower_layer::Layer`].
 ///
-/// `.layer(guard)` on a [`axum::Router`], or anywhere a tower layer goes.
+/// `.layer(guard)` on a [`axum::Router`], or around any tower service whose
+/// response is axum's [`Response`].
 #[derive(Clone)]
 pub struct InternetData {
     core: Core,

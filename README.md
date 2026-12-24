@@ -8,7 +8,7 @@ The official [axum](https://github.com/tokio-rs/axum) middleware for the [Intern
 
 It looks up the visitor behind each request, where they are, which network they come from and whether it's a VPN, a proxy, Tor or a hosting server, and puts the answer on the request. Blocking is opt-in.
 
-It is a `tower::Layer`, so it works in any tower stack, not only axum.
+It is a `tower::Layer` for a tower service whose response is axum's `Response`, as an axum router's and its handlers' are. A service that answers another type, `http::Response<Full<Bytes>>` say, doesn't compile under it.
 
 ## Getting Started
 
