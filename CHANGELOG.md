@@ -2,6 +2,16 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.14 - 2026-12-26
+
+### Features
+
+- Require internetdata 4.8.0: a wrong base URL is logged, a login in it never printed ([`419958e`](https://github.com/internetdata/sdk-rust-axum/commit/419958e84cce5f0bc96c873cd5e1f003eff9e80f))
+
+### Fixes
+
+- Log each reason for a 500 and name the route Found rejected on ([`3cb1177`](https://github.com/internetdata/sdk-rust-axum/commit/3cb1177821e612933c6e661f2c312e07650e9aab))
+
 ## 3.0.13 - 2026-12-24
 
 ### Fixes
