@@ -424,14 +424,78 @@ async fn corpus_non_public_client_addresses_warn_once_through_a_request() {
     assert!(!warnings[0].contains("forged"), "{}", warnings[0]);
 }
 
+/// Its reason goes to standard error, which only another process can read, so
+/// the test runs itself and reads what the child wrote.
 #[tokio::test]
 async fn found_rejects_where_the_layer_is_not_mounted() {
-    let unguarded: Router =
-        Router::new().route("/", get(|Found(_): Found| async { "unreachable" }));
+    if std::env::var_os("FOUND_CHILD").is_none() {
+        let child = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+            .args(["--exact", "found_rejects_where_the_layer_is_not_mounted", "--nocapture"])
+            .env("FOUND_CHILD", "1")
+            .output()
+            .expect("run");
+        let stderr = String::from_utf8_lossy(&child.stderr);
+        assert!(child.status.success(), "{stderr}");
+        assert_eq!(stderr.matches("extract MaybeFound instead").count(), 2, "{stderr}");
+        for route in ["a request to /answers/{id} was", "a request to /b was"] {
+            assert_eq!(stderr.matches(route).count(), 1, "{route}: {stderr}");
+        }
+        assert!(!stderr.contains("/answers/7"), "the visitor's path: {stderr}");
+        return;
+    }
+    let unguarded: Router = Router::new()
+        .route("/answers/{id}", get(|Found(_): Found| async { "unreachable" }))
+        .route("/b", get(|Found(_): Found| async { "unreachable" }));
 
-    let (status, _) = call(unguarded, "/", Some(PUBLIC_IP), &[]).await;
+    for path in ["/answers/7", "/answers/7", "/b"] {
+        let (status, body) = call(unguarded.clone(), path, Some(PUBLIC_IP), &[]).await;
 
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "a wiring mistake, not a visitor's");
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "a wiring mistake, not a visitor's");
+        assert_eq!(body, json!({ "error": "internal error" }));
+    }
+}
+
+/// One reason must not silence another: which member a request meets depends on
+/// its answer and on the agent it sent.
+#[tokio::test]
+async fn each_reason_for_a_500_is_logged() {
+    let api = Api::ok(json!({ "is_vpn": true })).await;
+    let errors = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = Arc::clone(&errors);
+    let guard = guard(
+        keyed(&api)
+            .allow_bots(true)
+            .block_condition(vec![Condition::from([("is_hosting", true)])])
+            .on_missing_field(OnMissingField::Fail)
+            .on_error(Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned()))),
+    );
+    let crawler = [("User-Agent", "Googlebot/2.1")];
+
+    for headers in [&crawler[..], &[], &crawler[..], &[]] {
+        let (status, _) = call(app(guard.clone()), "/x", Some(PUBLIC_IP), headers).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    let errors = errors.lock().unwrap();
+    assert_eq!(errors.len(), 2, "each reason once: {errors:?}");
+    assert!(errors[0].contains("user_agent"), "{errors:?}");
+    assert!(errors[1].contains("is_hosting"), "{errors:?}");
+}
+
+/// Every condition the corpus says is refused when it is built is refused by the
+/// layer's constructor, before a request could meet it.
+#[test]
+fn corpus_invalid_conditions_are_refused_when_the_layer_is_built() {
+    let cases = corpus()["middleware"]["invalidConditions"].clone();
+    let cases = cases.as_array().expect("cases");
+    assert!(!cases.is_empty());
+    for case in cases {
+        let condition = from_json(&case["condition"]);
+        let built = condition.map(|condition| {
+            InternetData::new(Options::new().api_key("key").block_condition(condition))
+        });
+        assert!(!matches!(built, Ok(Ok(_))), "{}: {}", case["name"], case["why"]);
+    }
 }
 
 /// Built exactly as the README builds it, the key read the way the README reads
@@ -914,6 +978,15 @@ async fn corpus_a_failed_lookup_is_said_once_a_minute() {
             assert!(said[0].1.starts_with(&format!("a lookup raised {kind}")), "{}", said[0].1);
             let outcome = if fail_closed { "refused" } else { "let through" };
             assert!(said[0].1.contains(outcome), "{}", said[0].1);
+            if name == "wrong-base-url" {
+                assert!(
+                    said[0].1.contains("404") && said[0].1.contains("base URL"),
+                    "{}",
+                    said[0].1
+                );
+                assert!(!said[0].1.contains(&api.base_url), "{}", said[0].1);
+                assert!(!said[0].1.contains("not found"), "the answer's text: {}", said[0].1);
+            }
         }
     }
 }
