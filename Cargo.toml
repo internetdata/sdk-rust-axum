@@ -15,7 +15,7 @@ categories = ["web-programming", "network-programming", "api-bindings"]
 exclude = ["/.github"]
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["tokio"] }
+axum = { version = "0.8", default-features = false, features = ["matched-path", "tokio"] }
 # 0.3.2 is past RUSTSEC-2020-0062; 0.3.31 is the lowest the base resolves.
 futures-util = { version = "0.3.31", default-features = false, features = ["std"] }
 http = "1"

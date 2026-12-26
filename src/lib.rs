@@ -53,13 +53,14 @@
 //! Options::new().ip_selector(internetdata::middleware::header("CF-Connecting-IP"));
 //! ```
 
+use std::collections::{BTreeSet, HashMap};
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use axum::extract::ConnectInfo;
 use axum::extract::connect_info::MockConnectInfo;
+use axum::extract::{ConnectInfo, MatchedPath};
 use axum::response::{IntoResponse, Response};
 use futures_util::future::BoxFuture;
 use http::{Request, StatusCode};
@@ -74,31 +75,36 @@ pub use internetdata::middleware;
 type Blocked = Arc<dyn Fn(&http::request::Parts, &Lookup) -> Response + Send + Sync>;
 type Skip = Arc<dyn Fn(&http::request::Parts) -> bool + Send + Sync>;
 
-/// How long the reason for a `500` stays unsaid after it is said.
+/// How long one reason for a `500` stays unsaid after it is said.
 const LOG_GAP: Duration = Duration::from_secs(60);
 
 /// Where the reason for a `500` goes: it names what the site blocks on, so it is
 /// for the developer's log and never for the visitor. Every request raises it,
-/// so it is said at most once a minute.
+/// so each reason is said at most once a minute.
 #[derive(Clone)]
 struct Failures {
     on_error: Option<Warn>,
-    said: Arc<Mutex<Option<Instant>>>,
+    /// When each reason was last said. The reasons are the condition's own
+    /// members, so there are only so many of them.
+    said: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
 impl Failures {
+    /// Says why a request was answered `500`, unless the same reason was said
+    /// within the last minute: which members are missing depends on the answer,
+    /// so one reason must not silence another.
     fn say(&self, error: &ConditionError) {
+        let message = error.to_string();
         let due = self.said.lock().is_ok_and(|mut said| {
-            let due = said.is_none_or(|at| at.elapsed() >= LOG_GAP);
+            let due = said.get(&message).is_none_or(|at| at.elapsed() >= LOG_GAP);
             if due {
-                *said = Some(Instant::now());
+                said.insert(message.clone(), Instant::now());
             }
             due
         });
         if !due {
             return;
         }
-        let message = error.to_string();
         let message = message.strip_prefix("internetdata: ").unwrap_or(&message);
         match &self.on_error {
             Some(log) => log(message),
@@ -126,7 +132,7 @@ impl InternetData {
     /// With [`OnMissingField::Fail`](middleware::OnMissingField::Fail), a
     /// condition naming a member your plan does not serve answers `500` with
     /// `{"error":"internal error"}`, and the reason goes to
-    /// [`Options::on_error`] at most once a minute.
+    /// [`Options::on_error`], each one at most once a minute.
     pub fn new(options: Options) -> Result<Self, internetdata::Error> {
         let failures = Failures { on_error: options.on_error.clone(), said: Arc::default() };
         let core = Core::new(options)?;
@@ -282,6 +288,21 @@ fn refuse(_parts: &http::request::Parts, _found: &Lookup) -> Response {
         .into_response()
 }
 
+/// Prints why [`Found`] rejected, once for each route, named as the app wrote
+/// it rather than as the visitor asked for it.
+fn tell_not_behind_the_layer(route: Option<&MatchedPath>) {
+    static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let route = route.map_or("", MatchedPath::as_str);
+    if !TOLD.lock().is_ok_and(|mut told| told.insert(route.to_owned())) {
+        return;
+    }
+    let to = if route.is_empty() { String::new() } else { format!(" to {route}") };
+    eprintln!(
+        "[internetdata] error: a request{to} was answered 500: the route is not behind the \
+         InternetData layer, or `skip` claimed the request; extract MaybeFound instead"
+    );
+}
+
 /// The `500` a visitor gets, which says nothing of why.
 fn internal_error() -> Response {
     (
@@ -306,7 +327,7 @@ fn internal_error() -> Response {
 /// a wiring mistake rather than something a visitor can cause. Use
 /// [`MaybeFound`] on a route that is deliberately outside the layer, or one
 /// `skip` claims. The body is `{"error":"internal error"}`; what is wrong is
-/// printed to standard error, once.
+/// printed to standard error, once for each route.
 #[derive(Debug, Clone)]
 pub struct Found(pub Lookup);
 
@@ -321,14 +342,8 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Found {
         parts: &mut http::request::Parts,
         _state: &S,
     ) -> Result<Self, Self::Rejection> {
-        static SAID: Once = Once::new();
         parts.extensions.get::<Lookup>().cloned().map(Self).ok_or_else(|| {
-            SAID.call_once(|| {
-                eprintln!(
-                    "[internetdata] error: this route is not behind the InternetData layer, or \
-                     `skip` claimed the request; extract MaybeFound instead"
-                );
-            });
+            tell_not_behind_the_layer(parts.extensions.get::<MatchedPath>());
             internal_error()
         })
     }

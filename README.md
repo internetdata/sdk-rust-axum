@@ -255,7 +255,7 @@ result.company.is_none();         // in the basics: no company
 # }
 ```
 
-A `block_condition` naming a member your plan does not serve, `location.city`, `asn.type`, `company` or `is_bot` in the basics included, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field(OnMissingField::Fail)` to make it an error: each request is then answered `500` with `{"error":"internal error"}`, and the reason, which names the members, goes to `on_error` at most once a minute.
+A `block_condition` naming a member your plan does not serve, `location.city`, `asn.type`, `company` or `is_bot` in the basics included, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field(OnMissingField::Fail)` to make it an error: each request is then answered `500` with `{"error":"internal error"}`, and the reason, which names the members, goes to `on_error`, each reason at most once a minute.
 
 ## Other Libraries
 
