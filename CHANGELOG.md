@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.15 - 2026-12-27
+
+### Fixes
+
+- Require internetdata 4.8.1: an empty any-of entry is ignored, and 4 more crawlers are read ([`55e53c1`](https://github.com/internetdata/sdk-rust-axum/commit/55e53c1a66473fe6bcdb3b406a02b9689b6dd2ed))
+
 ## 3.0.14 - 2026-12-26
 
 ### Features
