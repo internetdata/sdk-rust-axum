@@ -94,7 +94,7 @@ Condition::new()
 Condition::from([("dcproxy", Condition::from([("hits", Bound::gte(5.0))]))]);
 ```
 
-Values are matched by equality, strings without regard to case. A `Vec` means any-of. A member the answer holds as a list (`web`'s rows, `pubproxy.protocols`) matches when any one element does, an object term against a single row. `Bound::gte`, `gt`, `lte` and `lt` compare numbers and chain into a range (`Bound::gte(5.0).and_lt(100.0)`); every bound you give must hold. Members set to `false` or `Value::Null` are ignored, so a condition states the signals you act on; one that constrains nothing would match every request, and is refused when the middleware is built rather than silently blocking all your traffic.
+Values are matched by equality, strings without regard to case. A `Vec` means any-of. A member the answer holds as a list (`web`'s rows, `pubproxy.protocols`) matches when any one element does, an object term against a single row. `Bound::gte`, `gt`, `lte` and `lt` compare numbers and chain into a range (`Bound::gte(5.0).and_lt(100.0)`); every bound you give must hold. Members set to `false` or `Value::Null` are ignored, and so is an entry of a `Vec` that names nothing (`false`, `Value::Null`, an empty condition or list, a bound with no end set), so a condition states the signals you act on; one that constrains nothing would match every request, and is refused when the middleware is built rather than silently blocking all your traffic.
 
 A rule on residential proxies or on hosting also refuses people on iCloud Private Relay, Apple's service for iPhone and Mac users, because the addresses it uses are often seen as both. If you act on either, do it in a handler and let `is_relay` through first:
 
