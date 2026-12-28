@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.16 - 2026-12-28
+
+### Features
+
+- Require internetdata 4.9.0: a proxy's match, long batch lines, 5 more crawlers ([`7d2b44e`](https://github.com/internetdata/sdk-rust-axum/commit/7d2b44e61e36dc6501a19f7adcbf01c6ecce8f4d))
+
 ## 3.0.15 - 2026-12-27
 
 ### Fixes
