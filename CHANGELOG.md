@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.17 - 2026-12-29
+
+### Fixes
+
+- Require internetdata 4.9.1: read forwarded ports, refuse a split password ([`f9fc20b`](https://github.com/internetdata/sdk-rust-axum/commit/f9fc20b294bd5033779ce3e4feb39c1d00f6eb34))
+
 ## 3.0.16 - 2026-12-28
 
 ### Features
