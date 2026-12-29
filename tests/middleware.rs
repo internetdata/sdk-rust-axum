@@ -305,6 +305,31 @@ async fn a_forged_x_forwarded_for_is_ignored_by_default() {
     assert_eq!(trusting.asked(), vec![PUBLIC_IP]);
 }
 
+// Some proxies, Azure's gateways among them, forward a visitor with their port,
+// and sent so the lookup failed and the visitor was let in. The default needs no
+// such case: `ConnectInfo` holds a `SocketAddr`, whose port is left off.
+#[tokio::test]
+async fn corpus_an_address_forwarded_with_its_port_is_looked_up_without_it() {
+    let section = corpus()["middleware"]["forwardedPort"].clone();
+    let condition = from_json(&section["condition"]).expect("condition");
+
+    for case in section["cases"].as_array().expect("cases") {
+        let address = case["address"].as_str().expect("an address");
+        let asked = case["asked"].as_str().expect("asked");
+        let forwarded = [("X-Forwarded-For", address)];
+        let api = Api::ok(json!({ "is_vpn": true })).await;
+        let options = api.options().ip_selector(xff(0));
+
+        let blocking = app(guard(options.clone().block_condition(condition.clone())));
+        let (status, _) = call(blocking, "/x", Some("10.0.0.7"), &forwarded).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{address}");
+
+        let (_, body) = call(app(guard(options)), "/x", Some("10.0.0.7"), &forwarded).await;
+        assert_eq!(body["ip"], json!(asked), "{address}");
+        assert_eq!(api.asked(), [asked, asked], "{address}");
+    }
+}
+
 #[tokio::test]
 async fn a_header_selector_reads_the_edge_that_writes_it() {
     let api = Api::ok(json!({ "is_vpn": true })).await;

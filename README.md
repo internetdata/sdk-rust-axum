@@ -171,6 +171,8 @@ In a test, axum's `MockConnectInfo` stands in for `ConnectInfo`, as it does for 
 
 `xff(0)` reads the left-most `X-Forwarded-For` entry. Be aware that the left-most entry is whatever the caller sent, because proxies append to that header, so it's only trustworthy when an edge you control overwrites it. If you know how many proxies sit in front, count from the right instead: `xff(1)` is the address your nearest proxy saw.
 
+Some proxies write the visitor's address with its port. Whichever selector answers it, the port and any brackets are left off, so `45.83.91.1:51234` is looked up as `45.83.91.1`.
+
 Anything else, pass your own closure. It receives a `RequestView` and returns an address:
 
 ```rust
