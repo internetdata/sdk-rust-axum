@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.18 - 2026-12-30
+
+### Fixes
+
+- Require internetdata 4.9.2: refuse an array where an object belongs, more crawlers ([`52bc8ff`](https://github.com/internetdata/sdk-rust-axum/commit/52bc8ffdf0776014b9cf67c67164c8ec3b798ece))
+
 ## 3.0.17 - 2026-12-29
 
 ### Fixes
