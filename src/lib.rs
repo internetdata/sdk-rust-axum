@@ -126,8 +126,8 @@ pub struct InternetData {
 }
 
 impl InternetData {
-    /// Builds the middleware, refusing a condition that constrains nothing and
-    /// building a client when [`Options::client`] was not set.
+    /// Builds the middleware and a client when [`Options::client`] was not set.
+    /// Refuses an empty condition list or a condition that constrains nothing.
     ///
     /// With [`OnMissingField::Fail`](middleware::OnMissingField::Fail), a
     /// condition naming a member your plan does not serve answers `500` with

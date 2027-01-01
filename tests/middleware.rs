@@ -507,6 +507,18 @@ async fn each_reason_for_a_500_is_logged() {
     assert!(errors[1].contains("is_hosting"), "{errors:?}");
 }
 
+#[test]
+fn an_empty_block_condition_list_is_refused_but_omitting_it_is_valid() {
+    let options = || Options::new().api_key("key");
+    InternetData::new(options()).expect("no condition means enrichment only");
+    let empty = from_json(&json!([])).expect("a readable list");
+    let Err(error) = InternetData::new(options().block_condition(empty)) else {
+        panic!("the layer accepted an empty block condition list");
+    };
+    assert!(matches!(error, internetdata::Error::Config(_)));
+    assert!(error.to_string().contains("empty"), "{error}");
+}
+
 /// Every condition the corpus says is refused when it is built is refused by the
 /// layer's constructor, before a request could meet it.
 #[test]

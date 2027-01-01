@@ -58,6 +58,8 @@ By default nothing is blocked. Every request carries a `Lookup` and your own han
 
 Set a `block_condition` and a matching request is answered with `403` and never reaches your handlers.
 
+To look up visitors without blocking anyone, leave out `block_condition`. An empty list can never match a request, so `InternetData::new` returns an error if you pass `block_condition(vec![])`.
+
 ```rust
 use internetdata::middleware::{Condition, Options};
 
