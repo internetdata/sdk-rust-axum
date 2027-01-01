@@ -6,7 +6,7 @@ What each release changed for you, newest first. Each line is a commit's summary
 
 ### Fixes
 
-- Require internetdata 4.9.3 to reject empty block condition lists ([`89f7266`](https://github.com/internetdata/sdk-rust-axum/commit/89f7266a3c3360b7318056afce19c5bd77a807cc))
+- Require internetdata 4.9.3 to reject empty block condition lists ([`89f7266`](https://github.com/internetdata/sdk-rust-axum/commit/89f7266a3c3360b7318056afce19c5bd77a807cc)). If you used `block_condition(vec![])` to look up visitors without blocking them, omit `block_condition`.
 
 ## 3.0.18 - 2026-12-30
 
