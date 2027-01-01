@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 3.0.19 - 2027-01-01
+
+### Fixes
+
+- Require internetdata 4.9.3 to reject empty block condition lists ([`89f7266`](https://github.com/internetdata/sdk-rust-axum/commit/89f7266a3c3360b7318056afce19c5bd77a807cc))
+
 ## 3.0.18 - 2026-12-30
 
 ### Fixes
